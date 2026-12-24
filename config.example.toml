@@ -1,0 +1,41 @@
+# Copy to config.toml and run: rpi-provision --config config.toml
+#
+# Passwords never go in this file. You are asked for them, or set
+# RPI_USER_PASSWORD, RPI_WIFI_PASSWORD and RPI_KEY_PASSPHRASE.
+
+image = "2026-12-24-raspios-trixie-arm64-lite.img.xz"
+
+# Optional. Found automatically for official Raspberry Pi OS images.
+# sha256 = ""
+
+# A name from /dev/disk/by-id survives replugging, unlike /dev/sdX.
+device = "usb-Lexar_RW310_000000000000-0:0"
+
+# What to do if the card already has data: "quick" or "full".
+# Leave it out to stop instead of erasing.
+erase = "quick"
+
+hostname = "mypi"
+timezone = "Etc/UTC"
+
+# Leave this section out for the default: 12 GiB root and the rest for home,
+# or the whole card for root on small cards.
+[layout]
+separate_home = true
+root = "12GiB"
+home = "rest" # or a size
+
+# Leave this section out for Ethernet only.
+[wifi]
+ssid = "My Network"
+country = "US" # two-letter code of the country the Pi is used in
+hidden = false
+open = false # true for a network without a password
+
+[user]
+name = "pi"
+passwordless_sudo = false
+
+[ssh]
+# key = "~/.ssh/rpi_mypi" # default: ~/.ssh/rpi_<hostname>
+add_host = true # add an entry to ~/.ssh/config
