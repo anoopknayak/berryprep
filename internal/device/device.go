@@ -100,6 +100,20 @@ func Parse(raw []byte) ([]Disk, error) {
 	return disks, nil
 }
 
+// Mounts lists where a disk or its partitions are mounted right now.
+func Mounts(ctx context.Context, r system.Runner, disk string) ([]string, error) {
+	raw, err := system.Output(ctx, r, system.Cmd{Name: "lsblk", Args: []string{"--json", "--output", "PATH,MOUNTPOINTS", disk}})
+	if err != nil {
+		return nil, err
+	}
+	var out struct{ BlockDevices []node }
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("reading lsblk output: %w", err)
+	}
+	return node{Children: out.BlockDevices}.mounts(), nil
+}
+
+// partitions lists the direct children; volumes stacked on them only add mounts.
 func partitions(nodes []node) []Partition {
 	var out []Partition
 	for _, n := range nodes {
