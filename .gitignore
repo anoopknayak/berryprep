@@ -1,0 +1,19 @@
+# OS images
+*.img
+*.img.*
+*.zip
+
+# Keys and local settings
+*.pem
+*.key
+id_*
+rpi_*
+!rpi_*.go
+config.toml
+*.local.toml
+
+# Build output
+/rpi-provision
+/dist/
+*.test
+*.out

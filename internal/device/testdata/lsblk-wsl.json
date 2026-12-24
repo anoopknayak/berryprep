@@ -1,0 +1,160 @@
+{
+  "blockdevices": [
+    {
+      "name": "sda",
+      "path": "/dev/sda",
+      "size": 758038528,
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "ro": true,
+      "vendor": "Msft    ",
+      "model": "Virtual Disk",
+      "serial": "VIRTUAL",
+      "fstype": "ext4",
+      "label": null,
+      "pttype": null,
+      "ptuuid": null,
+      "mountpoints": [
+        null
+      ]
+    },
+    {
+      "name": "sdb",
+      "path": "/dev/sdb",
+      "size": 101179392,
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "ro": true,
+      "vendor": "Msft    ",
+      "model": "Virtual Disk",
+      "serial": "VIRTUAL",
+      "fstype": "ext4",
+      "label": null,
+      "pttype": null,
+      "ptuuid": null,
+      "mountpoints": [
+        null
+      ]
+    },
+    {
+      "name": "sdc",
+      "path": "/dev/sdc",
+      "size": 4294971392,
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "ro": false,
+      "vendor": "Msft    ",
+      "model": "Virtual Disk",
+      "serial": "VIRTUAL",
+      "fstype": "swap",
+      "label": null,
+      "pttype": null,
+      "ptuuid": null,
+      "mountpoints": [
+        "[SWAP]"
+      ]
+    },
+    {
+      "name": "sdd",
+      "path": "/dev/sdd",
+      "size": 1099511627776,
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "ro": false,
+      "vendor": "Msft    ",
+      "model": "Virtual Disk",
+      "serial": "VIRTUAL",
+      "fstype": "ext4",
+      "label": null,
+      "pttype": null,
+      "ptuuid": null,
+      "mountpoints": [
+        "/snap",
+        "/mnt/wslg/distro",
+        "/"
+      ]
+    },
+    {
+      "name": "sde",
+      "path": "/dev/sde",
+      "size": 31914983424,
+      "type": "disk",
+      "tran": "usb",
+      "rm": true,
+      "ro": false,
+      "vendor": "Lexar   ",
+      "model": "RW310",
+      "serial": "0123456789",
+      "fstype": null,
+      "label": null,
+      "pttype": "dos",
+      "ptuuid": "f16251c2",
+      "mountpoints": [
+        null
+      ],
+      "children": [
+        {
+          "name": "sde1",
+          "path": "/dev/sde1",
+          "size": 268435456,
+          "type": "part",
+          "tran": null,
+          "rm": true,
+          "ro": false,
+          "vendor": null,
+          "model": null,
+          "serial": null,
+          "fstype": "vfat",
+          "label": "bootfs",
+          "pttype": "dos",
+          "ptuuid": "f16251c2",
+          "mountpoints": [
+            null
+          ]
+        },
+        {
+          "name": "sde2",
+          "path": "/dev/sde2",
+          "size": 31642353664,
+          "type": "part",
+          "tran": null,
+          "rm": true,
+          "ro": false,
+          "vendor": null,
+          "model": null,
+          "serial": null,
+          "fstype": "ext4",
+          "label": "rootfs",
+          "pttype": "dos",
+          "ptuuid": "f16251c2",
+          "mountpoints": [
+            null
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sdf",
+      "path": "/dev/sdf",
+      "size": 0,
+      "type": "disk",
+      "tran": "usb",
+      "rm": true,
+      "ro": false,
+      "vendor": "Lexar   ",
+      "model": "RW310",
+      "serial": "0123456789",
+      "fstype": null,
+      "label": null,
+      "pttype": null,
+      "ptuuid": null,
+      "mountpoints": [
+        null
+      ]
+    }
+  ]
+}
