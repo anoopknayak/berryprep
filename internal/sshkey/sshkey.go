@@ -104,14 +104,25 @@ func create(path string, data []byte, mode os.FileMode) error {
 
 // AddHost appends an entry for host unless the file already has one.
 func AddHost(path, host, user, key string) (added bool, err error) {
+	return addEntry(path, host, host+".local", "", user, key)
+}
+
+// AddUSBHost appends <host>-usb for the fixed address on the USB cable. All
+// Pis share that address, so the host key is remembered by name instead.
+func AddUSBHost(path, host, address, user, key string) (added bool, err error) {
+	return addEntry(path, host+"-usb", address, "    HostKeyAlias "+host+".local\n", user, key)
+}
+
+func addEntry(path, alias, address, extra, user, key string) (added bool, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
-	if slices.Contains(hosts(string(raw)), host) {
+	if slices.Contains(hosts(string(raw)), alias) {
 		return false, nil
 	}
-	entry := fmt.Sprintf("Host %s\n    HostName %[1]s.local\n    User %s\n    IdentityFile %q\n    IdentitiesOnly yes\n", host, user, key)
+	entry := fmt.Sprintf("Host %s\n    HostName %s\n%s    User %s\n    IdentityFile %q\n    IdentitiesOnly yes\n",
+		alias, address, extra, user, key)
 	switch {
 	case len(raw) == 0:
 	case raw[len(raw)-1] == '\n':

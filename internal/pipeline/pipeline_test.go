@@ -92,6 +92,8 @@ func (f *fakeCard) Run(ctx context.Context, c system.Cmd) error {
 		io.WriteString(c.Stdout, cmdline)
 	case c.Name == "cat" && strings.HasSuffix(last, "fstab"):
 		io.WriteString(c.Stdout, fstab)
+	case c.Name == "cat" && strings.HasSuffix(last, "config.txt"):
+		io.WriteString(c.Stdout, "arm_boost=1\n[all]\n")
 	case c.Name == "openssl":
 		data, _ := io.ReadAll(c.Stdin)
 		f.stdin["openssl"] = string(data)
@@ -248,6 +250,34 @@ func TestShortImageIsCaught(t *testing.T) {
 	job.ImageBytes++
 	if err := (Pipeline{Runner: fake}).Provision(t.Context(), job); err == nil {
 		t.Error("a truncated image was accepted")
+	}
+}
+
+func TestUSBSSH(t *testing.T) {
+	const profile = "root/etc/NetworkManager/system-connections/usb-gadget-shared.nmconnection"
+	fake, job := newFake(), newJob(t)
+	job.USBSSH = true
+	if err := (Pipeline{Runner: fake}).Provision(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.files["boot/config.txt"]; got != "arm_boost=1\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n" {
+		t.Errorf("config.txt = %q", got)
+	}
+	if fake.files["root/etc/modules-load.d/usb-gadget.conf"] == "" || fake.files[profile] == "" {
+		t.Errorf("USB files missing, wrote %v", fake.files)
+	}
+	if i := slices.IndexFunc(fake.ran, func(l string) bool {
+		return strings.HasPrefix(l, "sudo chmod 600 ") && strings.HasSuffix(l, "usb-gadget-shared.nmconnection")
+	}); i < 0 {
+		t.Error("the network profile stays readable by others, so NetworkManager would ignore it")
+	}
+
+	off, job := newFake(), newJob(t)
+	if err := (Pipeline{Runner: off}).Provision(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if _, touched := off.files["boot/config.txt"]; touched || off.files[profile] != "" {
+		t.Error("USB was set up without being asked for")
 	}
 }
 

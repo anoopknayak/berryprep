@@ -22,6 +22,7 @@ import (
 	"github.com/anoopknayak/rpi-provision/internal/device"
 	"github.com/anoopknayak/rpi-provision/internal/image"
 	"github.com/anoopknayak/rpi-provision/internal/layout"
+	"github.com/anoopknayak/rpi-provision/internal/pi"
 	"github.com/anoopknayak/rpi-provision/internal/pipeline"
 	"github.com/anoopknayak/rpi-provision/internal/sshkey"
 	"github.com/anoopknayak/rpi-provision/internal/system"
@@ -300,7 +301,7 @@ func (a App) carryOut(ctx context.Context, o options, d decision) error {
 	job := pipeline.Job{
 		Disk: d.disk.Path, DiskBytes: d.disk.Size, Blank: d.disk.Blank(), Erase: d.s.Erase,
 		Image: d.s.Image, SHA256: d.image.sha256, ImageBytes: d.image.bytes, Table: d.image.table,
-		UserPassword: d.s.UserPassword, Wifi: d.s.Wifi,
+		UserPassword: d.s.UserPassword, Wifi: d.s.Wifi, USBSSH: d.s.USBSSH,
 		Host: bootcfg.Host{
 			Hostname: d.s.Hostname, Timezone: d.s.Timezone, User: d.s.User,
 			PasswordlessSudo: d.s.PasswordlessSudo, AuthorizedKey: "(public key)",
@@ -417,9 +418,26 @@ func (a App) finish(s config.Settings, key string) error {
 		}
 	}
 	fmt.Fprintf(a.Out, "  %s\n\n", command)
+	if s.USBSSH {
+		a.explainUSB(s, key)
+	}
 	fmt.Fprintf(a.Out, "If %s.local is not found, use the Pi's IP address from your router.\n", s.Hostname)
 	fmt.Fprintf(a.Out, "If ssh warns that the host key changed: ssh-keygen -R %s.local\n", s.Hostname)
 	return nil
+}
+
+func (a App) explainUSB(s config.Settings, key string) {
+	command := fmt.Sprintf("ssh -i %s %s@%s", key, s.User, bootcfg.USBAddress)
+	if s.AddHost {
+		_, err := sshkey.AddUSBHost(filepath.Join(a.Home, ".ssh", "config"), s.Hostname, bootcfg.USBAddress, s.User, key)
+		if err == nil {
+			command = "ssh " + s.Hostname + "-usb"
+		}
+	}
+	model, _ := pi.Find(s.Model) // checked with the other settings
+	fmt.Fprintf(a.Out, "Or over USB, without Wi-Fi: connect a data cable to %s.\n\n  %s\n\n", model.USBPort, command)
+	fmt.Fprintf(a.Out, "Windows needs Raspberry Pi's driver for this, also when you use WSL:\n")
+	fmt.Fprintf(a.Out, "https://github.com/raspberrypi/rpi-usb-gadget/releases\n\n")
 }
 
 func newDiskID(not uint32) uint32 {

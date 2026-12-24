@@ -152,6 +152,45 @@ func TestConfigRun(t *testing.T) {
 	}
 }
 
+func TestUSBInstructions(t *testing.T) {
+	w := newWorld(t)
+	w.edit(t, `hostname = "mypi"`, "hostname = \"mypi\"\nmodel = \"zero2w\"\n[usb]\nssh = true")
+	if err := w.Run(t.Context(), []string{"--config", w.config, "--confirm", "sde"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ssh mypi-usb", "nearest the HDMI", "rpi-usb-gadget/releases"} {
+		if !strings.Contains(w.out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, w.out)
+		}
+	}
+	raw, _ := os.ReadFile(filepath.Join(w.home, ".ssh/config"))
+	if !strings.Contains(string(raw), "Host mypi-usb") {
+		t.Errorf("ssh config = %q", raw)
+	}
+}
+
+func TestNoUSBInstructionsWhenOff(t *testing.T) {
+	w := newWorld(t)
+	if err := w.Run(t.Context(), []string{"--config", w.config, "--confirm", "sde"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(w.out.String(), "-usb") {
+		t.Errorf("mentions USB:\n%s", w.out)
+	}
+}
+
+func TestFiveGHzWarningBeforeErasing(t *testing.T) {
+	w := newWorld(t)
+	w.edit(t, `ssid = "net"`, `ssid = "Home 5G"`)
+	w.edit(t, `hostname = "mypi"`, "hostname = \"mypi\"\nmodel = \"zero2w\"")
+	if err := w.Run(t.Context(), []string{"--config", w.config, "--dry-run"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(w.out.String(), "2.4 GHz") {
+		t.Errorf("no warning:\n%s", w.out)
+	}
+}
+
 func TestDryRunChangesNothing(t *testing.T) {
 	w := newWorld(t)
 	if err := w.Run(t.Context(), []string{"--config", w.config, "--dry-run"}); err != nil {

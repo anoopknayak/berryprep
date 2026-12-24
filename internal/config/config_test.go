@@ -64,6 +64,16 @@ add_host = false
 	}
 }
 
+func TestUSBSettings(t *testing.T) {
+	s, err := load(t, "model = 'zero2w'\n[usb]\nssh = true")
+	if err != nil || s.Model != "zero2w" || !s.USBSSH {
+		t.Fatalf("model = %q, usb = %v, err = %v", s.Model, s.USBSSH, err)
+	}
+	if s, _ := load(t, "model = 'zero2w'"); s.USBSSH {
+		t.Error("USB SSH on without being asked for")
+	}
+}
+
 func TestLoadKeepsDefaults(t *testing.T) {
 	s, err := load(t, `hostname = "mypi"`)
 	if err != nil {
@@ -128,6 +138,10 @@ func TestValidate(t *testing.T) {
 		"no Wi-Fi password":  {func(s *Settings) { s.Wifi.Password = "" }, "RPI_WIFI_PASSWORD"},
 		"bad hostname":       {func(s *Settings) { s.Hostname = "my_pi" }, "hostname"},
 		"unknown timezone":   {func(s *Settings) { s.Timezone = "Mars/Base" }, "timezone"},
+		"unknown model":      {func(s *Settings) { s.Model = "zero9" }, "zero2w"},
+		"USB without model":  {func(s *Settings) { s.USBSSH = true }, "model"},
+		"USB on a Pi 3":      {func(s *Settings) { s.Model, s.USBSSH = "3b", true }, "USB"},
+		"64-bit on a Zero W": {func(s *Settings) { s.Model, s.Image = "zerow", "raspios-arm64-lite.img.xz" }, "armhf"},
 		"short passphrase":   {func(s *Settings) { s.KeyPassphrase = "abc" }, "passphrase"},
 		"country not a code": {func(s *Settings) { s.Wifi.Country = "India" }, "country"},
 	} {

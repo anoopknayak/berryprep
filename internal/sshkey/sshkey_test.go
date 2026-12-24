@@ -106,6 +106,32 @@ func TestAddHost(t *testing.T) {
 	}
 }
 
+func TestAddUSBHost(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if _, err := AddHost(path, "mypi", "anoop", "/k"); err != nil {
+		t.Fatal(err)
+	}
+	added, err := AddUSBHost(path, "mypi", "10.12.194.1", "anoop", "/k")
+	if err != nil || !added {
+		t.Fatalf("added = %v, err = %v", added, err)
+	}
+	// Every Pi has the same address over USB, so host keys go by name.
+	want := `
+Host mypi-usb
+    HostName 10.12.194.1
+    HostKeyAlias mypi.local
+    User anoop
+    IdentityFile "/k"
+    IdentitiesOnly yes
+`
+	if got := string(read(t, path)); !strings.HasSuffix(got, want) {
+		t.Errorf("got:\n%s", got)
+	}
+	if added, _ := AddUSBHost(path, "mypi", "10.12.194.1", "anoop", "/k"); added {
+		t.Error("added twice")
+	}
+}
+
 func TestAddHostKeepsExistingConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config")
 	existing := "Host work\n    User me" // no newline at the end

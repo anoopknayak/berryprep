@@ -26,7 +26,7 @@ import (
 
 // Tools are the commands the pipeline needs.
 var Tools = []string{"sudo", "lsblk", "dd", "xz", "wipefs", "sfdisk", "udevadm", "mkfs.ext4", "mkfs.vfat",
-	"mount", "umount", "openssl", "tee", "cp", "sync"}
+	"mount", "umount", "openssl", "tee", "cp", "mkdir", "chmod", "sync"}
 
 // ErrIncomplete marks failures after the first write to the card.
 var ErrIncomplete = errors.New("the card is incomplete and must be flashed again")
@@ -49,6 +49,7 @@ type Job struct {
 	Host         bootcfg.Host // PasswordHash is filled in from UserPassword
 	UserPassword string
 	Wifi         *bootcfg.Wifi
+	USBSSH       bool
 }
 
 // Event is one progress update. Total is 0 for steps without a percentage.
@@ -338,6 +339,11 @@ func (p Pipeline) configure(ctx context.Context, j Job, userData, network []byte
 	}); err != nil {
 		return err
 	}
+	if j.USBSSH {
+		if err := p.enableUSB(ctx, root, boot, j.DiskID); err != nil {
+			return err
+		}
+	}
 	if err := p.put(ctx, filepath.Join(boot, "user-data"), userData); err != nil {
 		return err
 	}
@@ -356,11 +362,33 @@ func (p Pipeline) configure(ctx context.Context, j Job, userData, network []byte
 	if err := p.sudo(ctx, "cp", "--archive", root+"/home/.", home+"/"); err != nil {
 		return err
 	}
-	dropIn := filepath.Join(root, bootcfg.HomeDropInPath)
-	if err := p.sudo(ctx, "mkdir", "--parents", filepath.Dir(dropIn)); err != nil {
+	return p.create(ctx, root, bootcfg.File{Path: bootcfg.HomeDropInPath, Mode: "644", Content: bootcfg.HomeDropIn})
+}
+
+func (p Pipeline) enableUSB(ctx context.Context, root, boot string, diskID uint32) error {
+	if err := p.patch(ctx, filepath.Join(boot, "config.txt"), func(s string) (string, error) {
+		return bootcfg.PatchConfigTxt(s), nil
+	}); err != nil {
 		return err
 	}
-	return p.put(ctx, dropIn, []byte(bootcfg.HomeDropIn))
+	for _, f := range bootcfg.USBFiles(diskID) {
+		if err := p.create(ctx, root, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// create writes a new file to the root partition.
+func (p Pipeline) create(ctx context.Context, root string, f bootcfg.File) error {
+	path := filepath.Join(root, f.Path)
+	if err := p.sudo(ctx, "mkdir", "--parents", filepath.Dir(path)); err != nil {
+		return err
+	}
+	if err := p.put(ctx, path, []byte(f.Content)); err != nil {
+		return err
+	}
+	return p.sudo(ctx, "chmod", f.Mode, path)
 }
 
 func (p Pipeline) patch(ctx context.Context, path string, change func(string) (string, error)) error {

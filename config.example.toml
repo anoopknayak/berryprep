@@ -15,6 +15,9 @@ device = "usb-Lexar_RW310_000000000000-0:0"
 # Leave it out to stop instead of erasing.
 erase = "quick"
 
+# 5, 500, 4b, 400, 3b+, 3b, zero2w, zerow or zero. Leave it out for others.
+model = "zero2w"
+
 hostname = "mypi"
 timezone = "Etc/UTC"
 
@@ -31,6 +34,10 @@ ssid = "My Network"
 country = "US" # two-letter code of the country the Pi is used in
 hidden = false
 open = false # true for a network without a password
+
+# SSH over a USB cable, without Wi-Fi. For the Zero models, 4b, 5 and 500.
+[usb]
+ssh = true
 
 [user]
 name = "pi"

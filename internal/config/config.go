@@ -16,6 +16,7 @@ import (
 
 	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
 	"github.com/anoopknayak/rpi-provision/internal/layout"
+	"github.com/anoopknayak/rpi-provision/internal/pi"
 )
 
 // Erase is what to do with a card that already holds data.
@@ -31,6 +32,8 @@ type Settings struct {
 	Image, SHA256 string
 	Device        string
 	Erase         Erase
+	Model         string // see package pi; empty: not checked
+	USBSSH        bool   // SSH over the USB cable
 	Hostname      string
 	Timezone      string
 	Layout        *layout.Choice // nil: the default for the card's size
@@ -51,6 +54,8 @@ type file struct {
 	SHA256   string
 	Device   string
 	Erase    Erase
+	Model    string
+	USB      struct{ SSH bool }
 	Hostname string
 	Timezone string
 	Layout   *struct {
@@ -92,6 +97,8 @@ func Load(path string, s Settings) (Settings, error) {
 	override(&s.Image, f.Image)
 	override(&s.SHA256, f.SHA256)
 	override(&s.Device, f.Device)
+	override(&s.Model, f.Model)
+	s.USBSSH = f.USB.SSH
 	override(&s.Hostname, f.Hostname)
 	override(&s.Timezone, f.Timezone)
 	override(&s.User, f.User.Name)
@@ -159,7 +166,7 @@ func (s Settings) Validate() error {
 	if s.Image == "" {
 		errs = append(errs, errors.New("no image given"))
 	}
-	errs = append(errs, CheckHostname(s.Hostname), CheckTimezone(s.Timezone), CheckUser(s.User),
+	errs = append(errs, s.checkModel(), CheckHostname(s.Hostname), CheckTimezone(s.Timezone), CheckUser(s.User),
 		CheckUserPassword(s.UserPassword), CheckKeyPassphrase(s.KeyPassphrase))
 	if s.Wifi != nil {
 		errs = append(errs, CheckSSID(s.Wifi.SSID), CheckCountry(s.Wifi.Country))
@@ -172,6 +179,19 @@ func (s Settings) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s Settings) checkModel() error {
+	m, ok := pi.Find(s.Model)
+	switch {
+	case !ok:
+		return fmt.Errorf("unknown model %q: use one of %s", s.Model, pi.IDs())
+	case s.USBSSH && s.Model == "":
+		return fmt.Errorf("usb.ssh needs a model: use one of %s", pi.IDs())
+	case s.USBSSH && m.USBPort == "":
+		return fmt.Errorf("the %s has no port for SSH over USB", m.Name)
+	}
+	return m.CheckImage(s.Image)
 }
 
 var (

@@ -16,6 +16,7 @@ import (
 	"github.com/anoopknayak/rpi-provision/internal/config"
 	"github.com/anoopknayak/rpi-provision/internal/device"
 	"github.com/anoopknayak/rpi-provision/internal/layout"
+	"github.com/anoopknayak/rpi-provision/internal/pi"
 )
 
 // Env is what the wizard can offer and look up.
@@ -50,6 +51,7 @@ type Wizard struct {
 
 	wifi             bootcfg.Wifi
 	useWifi          bool
+	usbFor           string // model that the USB suggestion was made for
 	repeatPassword   string
 	repeatPassphrase string
 	typed            string
@@ -64,6 +66,10 @@ func NewWizard(env Env, s config.Settings) *Wizard {
 	if w.s.Erase == config.EraseUnset {
 		w.s.Erase = config.EraseQuick
 	}
+	if s.Model == "" {
+		w.s.Model = pi.Models[0].ID
+	}
+	w.usbFor = "(none)"
 	if len(env.Images) > 0 {
 		w.s.Image = env.Images[0]
 	}
@@ -76,6 +82,7 @@ func NewWizard(env Env, s config.Settings) *Wizard {
 		{name: "Card", form: w.deviceForm},
 		{name: "Erase", form: w.eraseForm, intro: w.contents, skip: func() bool { return w.Disk().Blank() }},
 		{name: "Partitions", skip: formatOnly},
+		{name: "Pi", form: w.modelForm, skip: formatOnly},
 		{name: "Wi-Fi", form: w.wifiForm, skip: formatOnly},
 		{name: "User and SSH", form: w.hostForm, skip: formatOnly},
 		{name: "Summary", form: w.confirmForm, intro: w.summary},
@@ -103,6 +110,7 @@ func (w *Wizard) Settings() config.Settings {
 	s.Device = w.Disk().Path
 	choice := w.parts.choice
 	s.Layout, s.Wifi = &choice, nil
+	s.USBSSH = s.USBSSH && w.model().USBPort != ""
 	if w.useWifi && !w.env.FormatOnly {
 		wifi := w.wifi
 		wifi.Country = strings.ToUpper(wifi.Country)
@@ -271,9 +279,40 @@ func (w *Wizard) eraseForm() *huh.Form {
 		).Value(&w.s.Erase)))
 }
 
+func (w *Wizard) model() pi.Model {
+	m, _ := pi.Find(w.s.Model) // only known models are offered
+	return m
+}
+
+func (w *Wizard) modelForm() *huh.Form {
+	var options []huh.Option[string]
+	for _, m := range pi.Models {
+		options = append(options, huh.NewOption(m.Name, m.ID))
+	}
+	return huh.NewForm(
+		huh.NewGroup(huh.NewSelect[string]().Title("Which Raspberry Pi is this card for?").
+			Options(options...).Value(&w.s.Model).Validate(func(id string) error {
+			m, _ := pi.Find(id)
+			if err := m.CheckImage(w.s.Image); err != nil {
+				return err
+			}
+			if w.usbFor != id {
+				w.usbFor, w.s.USBSSH = id, m.USBDefault
+			}
+			return nil
+		})),
+		huh.NewGroup(huh.NewConfirm().Title("Allow SSH over a USB cable?").
+			DescriptionFunc(func() string {
+				return "Works from the first boot, without Wi-Fi. Uses " + w.model().USBPort + ".\n" +
+					"That port can then no longer be used for keyboards or drives."
+			}, &w.s.Model).
+			Value(&w.s.USBSSH)).WithHideFunc(func() bool { return w.model().USBPort == "" }),
+	)
+}
+
 func (w *Wizard) wifiForm() *huh.Form {
 	return huh.NewForm(
-		huh.NewGroup(huh.NewConfirm().Title("Connect the Pi to Wi-Fi?").Value(&w.useWifi)),
+		huh.NewGroup(huh.NewConfirm().Title("Connect the Pi to Wi-Fi?").Description(w.model().WifiNote()).Value(&w.useWifi)),
 		huh.NewGroup(
 			huh.NewInput().Title("Network name").Value(&w.wifi.SSID).Validate(config.CheckSSID),
 			huh.NewInput().Title("Password").Description("Leave empty for an open network.").
@@ -350,6 +389,7 @@ func Summary(env Env, d device.Disk, table layout.Table, s config.Settings) stri
 	if d.Blank() {
 		erase = "not needed, the card is blank"
 	}
+	warning := ""
 	rows := [][2]string{{"Card", fmt.Sprintf("%s · %s · %s", d.Path, d.Title(), layout.FormatSize(d.Size))}, {"Erase", erase}}
 	if env.FormatOnly {
 		rows = append(rows, [2]string{"Result", "one empty FAT32 partition, no operating system"})
@@ -360,7 +400,17 @@ func Summary(env Env, d device.Disk, table layout.Table, s config.Settings) stri
 		} else {
 			key += " (new)"
 		}
+		model, _ := pi.Find(s.Model)
+		usb := "off"
+		if s.USBSSH {
+			usb = "on, at " + bootcfg.USBAddress
+		}
+		if s.Wifi != nil {
+			warning = model.WifiWarning(s.Wifi.SSID)
+		}
 		rows = append(rows,
+			[2]string{"Pi", model.Name},
+			[2]string{"USB SSH", usb},
 			[2]string{"Image", filepath.Base(s.Image)},
 			[2]string{"Partitions", describe(table, d.Size, *s.Layout)},
 			[2]string{"Network", network(s)},
@@ -371,6 +421,9 @@ func Summary(env Env, d device.Disk, table layout.Table, s config.Settings) stri
 	var b strings.Builder
 	for _, r := range rows {
 		fmt.Fprintf(&b, "%-11s %s\n", r[0], r[1])
+	}
+	if warning != "" {
+		fmt.Fprintf(&b, "\nWarning: %s\n", warning)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/anoopknayak/rpi-provision/internal/config"
 	"github.com/anoopknayak/rpi-provision/internal/device"
 	"github.com/anoopknayak/rpi-provision/internal/layout"
+	"github.com/anoopknayak/rpi-provision/internal/pi"
 )
 
 const gib = int64(1) << 30
@@ -113,6 +114,9 @@ func start(t *testing.T, change func(*Env, *config.Settings)) (*driver, *Wizard)
 	return d, w
 }
 
+// piKeys accepts the first model, and its USB suggestion.
+var piKeys = []string{"<enter>", "<enter>"}
+
 var (
 	wifiKeys = []string{"y", "Home Net", "<enter>", "s3cretwifi", "<enter>", "US", "<enter>", "<enter>"}
 	hostKeys = []string{"<ctrl+u>", "mypi", "<enter>", "<enter>", "<enter>", "pw", "<enter>", "pw", "<enter>",
@@ -127,6 +131,7 @@ func TestCompleteRun(t *testing.T) {
 	d.keys("<enter>") // quick erase
 	d.sees("root 12.0 GiB", "home 17.2 GiB")
 	d.keys("<enter>") // partitions
+	d.keys(piKeys...)
 	d.keys(wifiKeys...)
 	d.keys(hostKeys...)
 	d.sees("mypi", "Home Net", "/dev/sde", "12.0 GiB", "rpi_mypi")
@@ -162,6 +167,7 @@ func TestCompleteRun(t *testing.T) {
 func TestWrongConfirmationDoesNotStart(t *testing.T) {
 	d, w := start(t, nil)
 	d.keys("<enter>", "<enter>", "<enter>")
+	d.keys(piKeys...)
 	d.keys(wifiKeys...)
 	d.keys(hostKeys...)
 	for _, wrong := range []string{"", "yes", "sdd"} {
@@ -176,19 +182,22 @@ func TestBackKeepsAnswers(t *testing.T) {
 	d, _ := start(t, nil)
 	d.keys("<enter>", "<enter>")
 	d.keys("<right>", "<right>", "<enter>") // root 14 GiB
+	d.keys(piKeys...)
 	d.keys("y", "Home Net")
-	d.keys("<esc>")
+	d.keys("<esc>", "<esc>")
 	d.sees("root 14.0 GiB")
-	d.keys("<enter>", "<enter>")
+	d.keys("<enter>")
+	d.keys(piKeys...)
+	d.keys("<enter>")
 	d.sees("Home Net")
-	d.keys("<esc>", "<esc>", "<esc>")
+	d.keys("<esc>", "<esc>", "<esc>", "<esc>")
 	d.sees("Lexar RW310", "Acme Reader")
 }
 
 func TestCtrlCCancelsOnEveryScreen(t *testing.T) {
-	for screens := range 5 {
+	for screens := range 7 {
 		d, w := start(t, nil)
-		path := [][]string{{"<enter>"}, {"<enter>"}, {"<enter>"}, wifiKeys, hostKeys}
+		path := [][]string{{"<enter>"}, {"<enter>"}, {"<enter>"}, piKeys, wifiKeys, hostKeys}
 		for _, keys := range path[:screens] {
 			d.keys(keys...)
 		}
@@ -208,6 +217,7 @@ func TestBlankCardSkipsTheEraseQuestion(t *testing.T) {
 func TestWifiCanBeSkipped(t *testing.T) {
 	d, w := start(t, nil)
 	d.keys("<enter>", "<enter>", "<enter>")
+	d.keys(piKeys...)
 	d.keys("n") // no Wi-Fi
 	d.keys(hostKeys...)
 	d.sees("Ethernet only")
@@ -217,10 +227,68 @@ func TestWifiCanBeSkipped(t *testing.T) {
 	}
 }
 
+// pick moves down the list to the given model.
+func pick(t *testing.T, d *driver, id string) {
+	t.Helper()
+	for _, m := range pi.Models {
+		if m.ID == id {
+			d.keys("<enter>")
+			return
+		}
+		d.keys("<down>")
+	}
+	t.Fatalf("no model %q", id)
+}
+
+func TestZeroSuggestsUSB(t *testing.T) {
+	d, w := start(t, nil)
+	d.keys("<enter>", "<enter>", "<enter>")
+	pick(t, d, "zero2w")
+	d.sees("SSH over a USB cable", "HDMI connector, not PWR IN")
+	d.keys("<enter>") // keep the suggestion
+	d.sees("2.4 GHz")
+	d.keys("y", "Home 5G", "<enter>", "s3cretwifi", "<enter>", "US", "<enter>", "<enter>")
+	d.keys(hostKeys...)
+	d.sees("Raspberry Pi Zero 2 W", "10.12.194.1", "may be a 5 GHz network")
+	d.keys("sde", "<enter>")
+	if s := w.Settings(); !w.Confirmed() || !s.USBSSH || s.Model != "zero2w" {
+		t.Errorf("confirmed = %v, usb = %v, model = %q", w.Confirmed(), s.USBSSH, s.Model)
+	}
+}
+
+func TestUSBCanBeDeclinedAndStaysDeclined(t *testing.T) {
+	d, w := start(t, nil)
+	d.keys("<enter>", "<enter>", "<enter>")
+	pick(t, d, "zero2w")
+	d.keys("n")
+	d.keys("<esc>", "<enter>", "<enter>") // back, same model, same answer
+	if w.Settings().USBSSH {
+		t.Error("USB SSH came back on")
+	}
+}
+
+func TestUSBIsNotOfferedWithoutASuitablePort(t *testing.T) {
+	d, w := start(t, nil)
+	d.keys("<enter>", "<enter>", "<enter>")
+	pick(t, d, "3b")
+	d.sees("Connect the Pi to Wi-Fi?")
+	if w.Settings().USBSSH {
+		t.Error("USB SSH on for a Pi 3B")
+	}
+}
+
+func TestImageThatCannotBootIsStopped(t *testing.T) {
+	d, _ := start(t, func(e *Env, _ *config.Settings) { e.Images = []string{"/img/raspios-trixie-arm64-lite.img.xz"} })
+	d.keys("<enter>", "<enter>", "<enter>")
+	pick(t, d, "zerow")
+	d.sees("armhf")
+}
+
 func TestPasswordsMustMatch(t *testing.T) {
 	d, _ := start(t, nil)
-	d.keys("<enter>", "<enter>", "<enter>", "n")
-	d.keys("<enter>", "<enter>", "<enter>", "right", "<enter>", "wrong", "<enter>")
+	d.keys("<enter>", "<enter>", "<enter>")
+	d.keys(piKeys...)
+	d.keys("n", "<enter>", "<enter>", "<enter>", "right", "<enter>", "wrong", "<enter>")
 	d.sees("do not match")
 }
 
@@ -228,7 +296,9 @@ func TestBrokenKeyPairIsReportedAtTheHostname(t *testing.T) {
 	d, _ := start(t, func(e *Env, _ *config.Settings) {
 		e.KeyExists = func(string) (bool, error) { return false, errors.New("exists without its .pub file") }
 	})
-	d.keys("<enter>", "<enter>", "<enter>", "n", "<enter>")
+	d.keys("<enter>", "<enter>", "<enter>")
+	d.keys(piKeys...)
+	d.keys("n", "<enter>")
 	d.sees("without its .pub")
 }
 
@@ -236,8 +306,9 @@ func TestExistingKeySkipsThePassphrase(t *testing.T) {
 	d, w := start(t, func(e *Env, _ *config.Settings) {
 		e.KeyExists = func(string) (bool, error) { return true, nil }
 	})
-	d.keys("<enter>", "<enter>", "<enter>", "n")
-	d.keys("<enter>", "<enter>", "<enter>", "pw", "<enter>", "pw", "<enter>", "<enter>")
+	d.keys("<enter>", "<enter>", "<enter>")
+	d.keys(piKeys...)
+	d.keys("n", "<enter>", "<enter>", "<enter>", "pw", "<enter>", "pw", "<enter>", "<enter>")
 	d.sees("existing key")
 	d.keys("sde", "<enter>")
 	if !w.Confirmed() {

@@ -76,6 +76,7 @@ func smallImage(t *testing.T) string {
 		sudo -n mkfs.ext4 -q "${dev}p2"
 		sudo -n mount "${dev}p1" "$mnt"
 		echo 'console=tty1 root=PARTUUID=22d631a0-02 rootwait resize' | sudo -n tee "$mnt/cmdline.txt" >/dev/null
+		printf 'arm_boost=1\n[pi5]\ndtoverlay=nospi10\n' | sudo -n tee "$mnt/config.txt" >/dev/null
 		sudo -n umount "$mnt"
 		sudo -n mount "${dev}p2" "$mnt"
 		sudo -n mkdir -p "$mnt/etc" "$mnt/home/pi"
@@ -115,6 +116,7 @@ func TestProvisionLoopDevice(t *testing.T) {
 		Image: path, ImageBytes: size, Table: table, Plan: plan, DiskID: diskID,
 		Host:         bootcfg.Host{Hostname: "looptest", Timezone: "UTC", User: "tester", AuthorizedKey: "ssh-ed25519 AAAA test"},
 		UserPassword: "correct horse", Wifi: &bootcfg.Wifi{SSID: "Loop 'Net'", Password: "password1", Country: "US"},
+		USBSSH: true,
 	}
 	last := ""
 	p := pipeline.Pipeline{Runner: runner, Report: func(e pipeline.Event) {
@@ -147,6 +149,12 @@ func TestProvisionLoopDevice(t *testing.T) {
 	view := func(n int, script string) string {
 		t.Helper()
 		return sh(t, `sudo -n mount -o ro "$1" "$2"; trap 'sudo -n umount "$2"' EXIT; cd "$2"; `+script+`; cd /`, fmt.Sprintf("%sp%d", dev, n), mnt)
+	}
+	if got := view(1, `tail -n 1 config.txt`); got != "dtoverlay=dwc2,dr_mode=peripheral" {
+		t.Errorf("config.txt ends in %q", got)
+	}
+	if got := view(2, `sudo -n stat -c '%a %u:%g' etc/NetworkManager/system-connections/usb-gadget-shared.nmconnection; cat etc/modules-load.d/usb-gadget.conf`); got != "600 0:0\ng_ether" {
+		t.Errorf("USB profile and module = %q", got)
 	}
 	boot := view(1, `cat cmdline.txt user-data network-config`)
 	for _, want := range []string{"root=PARTUUID=0badcafe-02", "cfg80211.ieee80211_regdom=US", "#cloud-config", `name: "tester"`, "$6$", `"Loop 'Net'"`} {
