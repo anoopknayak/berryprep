@@ -222,7 +222,7 @@ func (p Pipeline) writeDisk(ctx context.Context, disk string, src io.Reader, siz
 	m := &meter{ctx: ctx, r: src, total: size, report: progress}
 	err := p.Runner.Run(ctx, system.Cmd{
 		Name:  "dd",
-		Args:  []string{"of=" + disk, "bs=4M", "iflag=fullblock", "oflag=direct", "conv=fsync,nocreat", "status=none"},
+		Args:  []string{"of=" + disk, "bs=4M", "iflag=fullblock", "oflag=direct", "conv=fsync,nocreat,notrunc", "status=none"},
 		Sudo:  true,
 		Stdin: m,
 	})
@@ -239,6 +239,12 @@ func (p Pipeline) write(ctx context.Context, j Job, progress func(int64, int64))
 		return "", err
 	}
 	defer src.Close()
+	if p.DryRun {
+		// Wait for the decompressor to be listed before dd is.
+		if _, err := io.Copy(io.Discard, src); err != nil {
+			return "", err
+		}
+	}
 	sum := sha256.New()
 	err = p.writeDisk(ctx, j.Disk, io.TeeReader(src, sum), j.ImageBytes, progress)
 	return digest(sum), err

@@ -8,6 +8,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -134,9 +135,12 @@ func (p Plan) Script(diskID uint32) string {
 // ParseSize reads sizes such as "12GiB", "1.5G" or "512MiB".
 func ParseSize(s string) (int64, error) {
 	bad := fmt.Errorf("invalid size %q: use GiB or MiB, for example 12GiB", s)
-	number := strings.TrimRight(s, "GMBgmibIB")
+	split := strings.IndexFunc(s, unicode.IsLetter)
+	if split < 0 {
+		return 0, bad
+	}
 	var unit int64
-	switch strings.ToLower(s[len(number):]) {
+	switch strings.ToLower(s[split:]) {
 	case "g", "gib":
 		unit = gib
 	case "m", "mib":
@@ -144,7 +148,7 @@ func ParseSize(s string) (int64, error) {
 	default:
 		return 0, bad
 	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(number), 64)
+	n, err := strconv.ParseFloat(strings.TrimSpace(s[:split]), 64)
 	if err != nil || !(n > 0) || n > math.MaxInt64/float64(2*unit) {
 		return 0, bad
 	}

@@ -78,14 +78,15 @@ func Load(path string, s Settings) (Settings, error) {
 	if err != nil {
 		return s, fmt.Errorf("%s: %w", path, err)
 	}
-	for _, key := range meta.Undecoded() {
-		switch key.String() {
+	if unknown := meta.Undecoded(); len(unknown) > 0 {
+		switch key := unknown[0].String(); key {
 		case "wifi.password":
 			return s, fmt.Errorf("%s: wifi.password does not belong in a file; set RPI_WIFI_PASSWORD or wait to be asked", path)
 		case "user.password":
 			return s, fmt.Errorf("%s: user.password does not belong in a file; set RPI_USER_PASSWORD or wait to be asked", path)
+		default:
+			return s, fmt.Errorf("%s: unknown setting %q", path, key)
 		}
-		return s, fmt.Errorf("%s: unknown setting %q", path, key.String())
 	}
 
 	override(&s.Image, f.Image)

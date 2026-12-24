@@ -395,6 +395,25 @@ func TestDryRunOnlyPrints(t *testing.T) {
 	}
 }
 
+// The decompressor runs in the background, but its line belongs before dd's.
+func TestDryRunListsCommandsInOrder(t *testing.T) {
+	job := newJob(t)
+	job.Image, job.SHA256 = filepath.Join(t.TempDir(), "os.img.xz"), ""
+	if err := os.WriteFile(job.Image, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		var out bytes.Buffer
+		p := Pipeline{Runner: DryRunner{Out: &out, Table: job.Table}, DryRun: true}
+		if err := p.Provision(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if xz, dd := strings.Index(out.String(), "xz "), strings.Index(out.String(), "of=/dev/sde"); xz < 0 || xz > dd {
+			t.Fatalf("xz at %d, dd at %d in:\n%s", xz, dd, out.String())
+		}
+	}
+}
+
 func TestFormat(t *testing.T) {
 	fake, job := newFake(), newJob(t)
 	if err := (Pipeline{Runner: fake}).Format(t.Context(), job); err != nil {
