@@ -23,6 +23,8 @@ const (
 	MinRoot     = 8 * gib
 	MinHome     = 1 * gib
 	defaultRoot = 12 * gib
+	// Room for updates and packages on top of a large image.
+	rootRoom = 4 * gib
 	// Below this a separate home is not worth suggesting.
 	usefulHome = 4 * gib
 )
@@ -85,10 +87,12 @@ func RootRange(t Table, disk int64) (low, high int64, ok bool) {
 }
 
 func Default(t Table, disk int64) Choice {
-	if usable(t, disk)*SectorSize < defaultRoot+usefulHome {
+	imageRoot := (t.Root.Bytes() + gib - 1) / gib * gib
+	root := max(defaultRoot, imageRoot+rootRoom)
+	if usable(t, disk)*SectorSize < root+usefulHome {
 		return Choice{}
 	}
-	return Choice{SeparateHome: true, Root: defaultRoot}
+	return Choice{SeparateHome: true, Root: root}
 }
 
 func New(t Table, disk int64, c Choice) (Plan, error) {

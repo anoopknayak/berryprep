@@ -150,12 +150,31 @@ func TestHugeCardStaysInsideTheTableLimit(t *testing.T) {
 }
 
 func TestDefault(t *testing.T) {
-	table := imageTable(t)
-	if got := Default(table, cardSize); got != (Choice{SeparateHome: true, Root: 12 * gib}) {
-		t.Errorf("32 GB card: %+v", got)
-	}
-	if got := Default(table, 16_000_000_000); got.SeparateHome {
-		t.Errorf("16 GB card: %+v, want the whole card", got)
+	const gb = int64(1_000_000_000)
+	home := func(root int64) Choice { return Choice{SeparateHome: true, Root: root * gib} }
+	for name, tc := range map[string]struct {
+		rootSectors int64
+		want        map[int64]Choice // by card size in GB
+	}{
+		"Lite":    {5029888, map[int64]Choice{16: {}, 32: home(12), 64: home(12), 128: home(12)}},
+		"Desktop": {10305536, map[int64]Choice{16: {}, 32: home(12), 64: home(12), 128: home(12)}},
+		// Full does not fit on 16 GB, and leaves too little for a home on 24 GB.
+		"Full": {31326208, map[int64]Choice{24: {}, 32: home(19), 64: home(19), 128: home(19)}},
+	} {
+		table := imageTable(t)
+		table.Root.Sectors = tc.rootSectors
+		for size, want := range tc.want {
+			got := Default(table, size*gb)
+			if got != want {
+				t.Errorf("%s on %d GB: got %+v, want %+v", name, size, got, want)
+			}
+			p, err := New(table, size*gb, got)
+			if err != nil {
+				t.Errorf("%s on %d GB: default rejected: %v", name, size, err)
+				continue
+			}
+			checkFits(t, p, size*gb)
+		}
 	}
 }
 
