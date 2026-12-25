@@ -277,7 +277,10 @@ func (a App) noCard(disks []device.Disk) error {
 		lines = append(lines, fmt.Sprintf("  %s: %s", d.Path, d.Refusal()))
 	}
 	if a.Getenv("WSL_DISTRO_NAME") != "" {
-		lines = append(lines, "On WSL, attach the reader from Windows first: usbipd list, then usbipd attach --wsl --busid <id>")
+		lines = append(lines, "On WSL, pass the reader on from Windows first, in PowerShell as administrator:",
+			"  usbipd list",
+			"  usbipd bind --busid <id>",
+			"  usbipd attach --wsl --busid <id>")
 	}
 	return errors.New(strings.Join(lines, "\n"))
 }

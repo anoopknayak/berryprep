@@ -25,7 +25,8 @@ Lexar RW310 · 29.7 GiB
 
 ## Requirements
 
-- Linux, or WSL 2, with kernel 5.15 or newer and util-linux 2.37 or newer
+- Linux, or Windows with WSL 2, with kernel 5.15 or newer and util-linux 2.37 or
+  newer. On Windows, see [Flashing from Windows](#flashing-from-windows).
 - `sudo`, and these packages on Debian or Ubuntu:
   `sudo apt install dosfstools e2fsprogs fdisk openssl util-linux xz-utils`
 - A USB card reader. Built-in readers (`/dev/mmcblk0`) are not supported.
@@ -58,18 +59,112 @@ start it with `sudo`; it asks for that itself.
 Passwords are never read from the config file. They are asked for, or taken from
 `RPI_USER_PASSWORD`, `RPI_WIFI_PASSWORD` and `RPI_KEY_PASSPHRASE`.
 
-### WSL
+## Flashing from Windows
 
-Windows has to hand the card reader over first. In an administrator PowerShell,
-with [usbipd-win](https://github.com/dorssel/usbipd-win) installed:
+`berryprep` runs inside WSL 2, which cannot see USB devices by itself.
+[usbipd-win](https://github.com/dorssel/usbipd-win) passes the card reader from
+Windows to WSL. You need a USB card reader; most built-in slots do not work.
 
-```powershell
-usbipd list
-usbipd bind --busid 1-20
-usbipd attach --wsl --busid 1-20
+### Set up once
+
+1. If you do not have WSL yet, open PowerShell as administrator, run this, and
+   restart if asked:
+
+   ```powershell
+   wsl --install
+   ```
+
+   If you already have it, run `wsl --update` to get a current kernel, and check
+   that `wsl --list --verbose` shows version 2 for your distribution.
+
+2. Install usbipd-win, then open a new PowerShell window so it finds the command:
+
+   ```powershell
+   winget install --interactive --exact dorssel.usbipd-win
+   ```
+
+   Or run the `.msi` from its
+   [releases page](https://github.com/dorssel/usbipd-win/releases/latest).
+
+3. In your WSL terminal, install the packages under [Requirements](#requirements)
+   and `berryprep` itself, as described under [Use](#use).
+
+### Pass the card reader to WSL
+
+1. Put the card in the reader and plug it in. Close any Explorer windows that
+   show the card.
+
+2. Open PowerShell **as administrator** and find the reader. It is usually called
+   *USB Mass Storage Device*:
+
+   ```text
+   PS> usbipd list
+   Connected:
+   BUSID  VID:PID    DEVICE                        STATE
+   1-8    322e:2122  USB2.0 HD UVC WebCam          Not shared
+   1-18   21c4:b067  USB Mass Storage Device       Not shared
+   ```
+
+   If several devices have that name, unplug the reader, list again, and see which
+   one is gone. External drives and USB sticks look the same here.
+
+3. Share it, using your own bus ID instead of `1-18`. This is remembered, also
+   after a restart:
+
+   ```powershell
+   usbipd bind --busid 1-18
+   ```
+
+4. Keep a WSL terminal open, and attach the reader. This works without
+   administrator rights:
+
+   ```powershell
+   usbipd attach --wsl --busid 1-18
+   ```
+
+   `usbipd list` now shows it as *Attached*, and Windows no longer sees the card.
+
+5. In WSL, check that the card is there. Look for `usb` and the size of your card:
+
+   ```text
+   $ lsblk -o NAME,SIZE,TRAN,MODEL
+   NAME    SIZE TRAN MODEL
+   sdd       1T      Virtual Disk
+   sde    29.7G usb  RW310
+   ```
+
+   The disks named *Virtual Disk* belong to WSL. `berryprep` does not offer them.
+
+### Flash the card
+
+In WSL, start `berryprep` as usual. Your Windows downloads are under `/mnt/c`:
+
+```sh
+berryprep --image /mnt/c/Users/<you>/Downloads/2026-12-24-raspios-trixie-arm64-lite.img.xz
 ```
 
-`mypi.local` may not resolve inside WSL. Use the Pi's IP address instead.
+When it says `Done`, give the reader back to Windows, or just unplug it:
+
+```powershell
+usbipd detach --busid 1-18
+```
+
+Windows may then offer to format the card, because it cannot read Linux
+partitions. **Choose Cancel**, or you erase what was just written.
+
+### If something does not work
+
+| Problem | What to do |
+|---|---|
+| `usbipd` is not recognised | Open a new PowerShell window after installing it |
+| `bind` reports access denied | Open PowerShell as administrator |
+| `attach` says the device is not shared | Run `bind` first |
+| `attach` finds no running WSL 2 distribution | Open a WSL terminal and keep it open |
+| `attach` cannot connect | Allow TCP port 3240 in third-party firewalls, and turn off VPNs |
+| The reader is gone after replugging or a restart | Run `attach` again. The bus ID can differ in another USB port |
+| The reader is attached, but the card has size `0B` | Reinsert the card, or try the reader's other slot |
+| `berryprep` finds no usable card | It prints the reason for each disk it refused |
+| `ssh mypi` does not find the Pi | `mypi.local` may not resolve in WSL. Use the Pi's IP address from your router |
 
 ## SSH over USB
 

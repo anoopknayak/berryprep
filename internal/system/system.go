@@ -59,8 +59,8 @@ type Exec struct{}
 
 func (Exec) Run(ctx context.Context, c Cmd) error {
 	if c.Name == "dd" {
-		// Ubuntu's default dd is the Rust one. Version 0.8 cannot read SD cards
-		// with iflag=direct, so use the GNU one that is installed next to it:
+		// Ubuntu's default dd is the Rust one. With iflag=direct, version 0.8
+		// fails on some devices, so use the GNU one that is installed next to it:
 		// https://github.com/uutils/coreutils/issues/12085
 		if _, err := exec.LookPath("gnudd"); err == nil {
 			c.Name = "gnudd"
