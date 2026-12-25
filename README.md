@@ -114,6 +114,9 @@ keeps its network settings, including the password, on the root partition.
 
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to send changes, and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code works.
+
 ```sh
 go test ./...                                                 # no root needed
 sudo -v && go test -tags integration -v ./test/integration    # loop devices
