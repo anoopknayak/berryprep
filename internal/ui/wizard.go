@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/catalog"
 	"github.com/anoopknayak/berryprep/internal/config"
 	"github.com/anoopknayak/berryprep/internal/device"
 	"github.com/anoopknayak/berryprep/internal/layout"
@@ -21,19 +22,41 @@ import (
 
 // Env is what the wizard can offer and look up.
 type Env struct {
-	Disks      []device.Disk
-	Images     []string
-	Inspect    func(image string) (layout.Table, error)
-	KeyExists  func(path string) (bool, error)
-	Home       string
-	FormatOnly bool
+	Disks       []device.Disk
+	Listings    []catalog.Listing // official images; empty if they could not be looked up
+	ListingNote string            // why some or all are missing, or ""
+	Images      []string          // local files
+	Inspect     func(image string) (layout.Table, error)
+	Resolve     func(edition, version string) (image string, table layout.Table, err error)
+	Cached      func(edition, version string) bool // already downloaded
+	Download    func(image string) string          // for the summary, or "" if nothing is downloaded
+	KeyExists   func(path string) (bool, error)
+	Home        string
+	FormatOnly  bool
 }
+
+// source is where the image comes from: one of the two is set.
+type source struct{ edition, file string }
+
+const (
+	newestShown = 5  // versions listed before asking for older ones
+	olderChoice = "" // stands for "Show older versions…" in the version list
+)
 
 type screen struct {
 	name  string
 	skip  func() bool
 	form  func() *huh.Form // nil: the partition screen
 	intro func() string
+	// after acts on the answer. It returns true to stay on this screen for now.
+	after func() (tea.Cmd, bool)
+}
+
+// lookedUp is the result of Env.Resolve.
+type lookedUp struct {
+	image string
+	table layout.Table
+	err   error
 }
 
 type Wizard struct {
@@ -43,6 +66,15 @@ type Wizard struct {
 	at      int
 	form    *huh.Form
 	size    tea.WindowSizeMsg
+
+	fixed       bool // there is only one image and nothing to explain, so it is not asked for
+	source      source
+	version     string
+	versionsFor string // edition that the version answers belong to
+	older       bool   // all versions are listed
+	resolved    string // edition and version that the image and table belong to
+	looking     bool   // a lookup is running
+	failed      error  // why the last lookup failed, until a screen is opened
 
 	disk     string
 	table    layout.Table
@@ -70,19 +102,20 @@ func NewWizard(env Env, s config.Settings) *Wizard {
 		w.s.Model = pi.Models[0].ID
 	}
 	w.usbFor = "(none)"
-	if len(env.Images) > 0 {
+	if w.fixed = len(env.Listings) == 0 && env.ListingNote == "" && len(env.Images) == 1; w.fixed {
 		w.s.Image = env.Images[0]
-	}
-	if len(env.Images) == 1 {
 		w.table, _ = env.Inspect(w.s.Image) // the caller has checked it
 	}
 	formatOnly := func() bool { return env.FormatOnly }
 	w.screens = []screen{
-		{name: "Image", form: w.imageForm, skip: func() bool { return len(env.Images) < 2 }},
+		{name: "Pi", form: w.modelForm, skip: formatOnly},
+		{name: "Image", form: w.imageForm, skip: func() bool { return env.FormatOnly || w.fixed }},
+		{name: "Version", form: w.versionForm, after: w.useVersion, skip: func() bool {
+			return env.FormatOnly || len(env.Listings) == 0 || w.source.file != ""
+		}},
 		{name: "Card", form: w.deviceForm},
 		{name: "Erase", form: w.eraseForm, intro: w.contents, skip: func() bool { return w.Disk().Blank() }},
 		{name: "Partitions", skip: formatOnly},
-		{name: "Pi", form: w.modelForm, skip: formatOnly},
 		{name: "Wi-Fi", form: w.wifiForm, skip: formatOnly},
 		{name: "User and SSH", form: w.hostForm, skip: formatOnly},
 		{name: "Summary", form: w.confirmForm, intro: w.summary},
@@ -129,6 +162,7 @@ func (w *Wizard) Init() tea.Cmd { return w.open() }
 // open shows the current screen. Forms cannot be reused after completion, so
 // each visit builds a new one on top of the stored answers.
 func (w *Wizard) open() tea.Cmd {
+	w.failed = nil
 	if w.screens[w.at].form == nil {
 		w.form = nil
 		if key := w.disk + "\n" + w.s.Image; w.partsFor != key {
@@ -150,6 +184,16 @@ func (w *Wizard) updateForm(msg tea.Msg) tea.Cmd {
 	m, cmd := w.form.Update(msg)
 	w.form = m.(*huh.Form)
 	return cmd
+}
+
+// answered goes on to the next screen unless the answer needs more work.
+func (w *Wizard) answered() tea.Cmd {
+	if after := w.screens[w.at].after; after != nil {
+		if cmd, stay := after(); stay {
+			return cmd
+		}
+	}
+	return w.next()
 }
 
 func (w *Wizard) next() tea.Cmd {
@@ -176,6 +220,9 @@ func (w *Wizard) back() tea.Cmd {
 func (w *Wizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if w.confirmed {
 		return w, nil
+	}
+	if w.looking {
+		return w, w.whileLooking(msg)
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -204,7 +251,7 @@ func (w *Wizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	cmd := w.updateForm(msg)
 	if w.form.State == huh.StateCompleted {
-		return w, w.next()
+		return w, w.answered()
 	}
 	return w, cmd
 }
@@ -222,9 +269,14 @@ func (w *Wizard) View() tea.View {
 		trail = append(trail, style.Render(s.name))
 	}
 	parts := []string{strings.Join(trail, dimStyle.Render(" › ")), ""}
-	if s := w.screens[w.at]; w.form == nil {
+	if s := w.screens[w.at]; w.looking {
+		parts = append(parts, "Looking up "+w.version+"…", "", dimStyle.Render("ctrl+c quit without changes"))
+	} else if w.form == nil {
 		parts = append(parts, w.parts.view(w.width()))
 	} else {
+		if w.failed != nil {
+			parts = append(parts, errStyle.Width(w.width()).Render(w.failed.Error()), "")
+		}
 		if s.intro != nil {
 			parts = append(parts, s.intro(), "")
 		}
@@ -235,17 +287,129 @@ func (w *Wizard) View() tea.View {
 	return v
 }
 
-func (w *Wizard) imageForm() *huh.Form {
-	var options []huh.Option[string]
-	for _, path := range w.env.Images {
-		options = append(options, huh.NewOption(filepath.Base(path), path))
+// offered lists the editions with a release that runs on the model, then all
+// local files.
+func (w *Wizard) offered(m pi.Model) []huh.Option[source] {
+	var options []huh.Option[source]
+	for _, l := range w.env.Listings {
+		if len(l.Versions) > 0 && m.CheckImage(l.ID) == nil {
+			options = append(options, huh.NewOption(l.Name, source{edition: l.ID}))
+		}
 	}
-	return huh.NewForm(huh.NewGroup(huh.NewSelect[string]().
-		Title("Which image?").Options(options...).Value(&w.s.Image).
-		Validate(func(path string) (err error) {
-			w.table, err = w.env.Inspect(path)
-			return err
-		})))
+	for _, path := range w.env.Images {
+		options = append(options, huh.NewOption("File: "+filepath.Base(path), source{file: path}))
+	}
+	return options
+}
+
+// choose is a list that scrolls if it is long. It starts at the stored answer,
+// or at the first option if that answer is not in the list.
+func choose[T comparable](title, description string, options []huh.Option[T], answer *T) *huh.Select[T] {
+	list := huh.NewSelect[T]().Title(title).Description(description).Options(options...).Value(answer)
+	if len(options) > 10 {
+		list.Height(13) // with the title and description
+	}
+	return list
+}
+
+func (w *Wizard) imageForm() *huh.Form {
+	return huh.NewForm(huh.NewGroup(
+		choose("Which operating system?", w.env.ListingNote, w.offered(w.model()), &w.source).Validate(w.useSource)))
+}
+
+func (w *Wizard) useSource(from source) error {
+	if from.file == "" {
+		if w.versionsFor != from.edition {
+			w.versionsFor, w.version, w.older = from.edition, w.versions()[0], false
+		}
+		return nil
+	}
+	if err := w.model().CheckImage(from.file); err != nil {
+		return err
+	}
+	table, err := w.env.Inspect(from.file)
+	if err != nil {
+		return err
+	}
+	w.s.Image, w.table, w.resolved = from.file, table, ""
+	return nil
+}
+
+// versions lists those of the chosen edition.
+func (w *Wizard) versions() []string {
+	for _, l := range w.env.Listings {
+		if l.ID == w.source.edition {
+			return l.Versions
+		}
+	}
+	return nil
+}
+
+func (w *Wizard) versionForm() *huh.Form {
+	versions := w.versions()
+	more := !w.older && len(versions) > newestShown
+	if more {
+		versions = versions[:newestShown]
+	}
+	var options []huh.Option[string]
+	for i, v := range versions {
+		text := v
+		if i == 0 {
+			text += " · latest"
+		}
+		if w.env.Cached(w.source.edition, v) {
+			text += " · downloaded"
+		}
+		options = append(options, huh.NewOption(text, v))
+	}
+	if more {
+		options = append(options, huh.NewOption("Show older versions…", olderChoice))
+	}
+	return huh.NewForm(huh.NewGroup(
+		choose("Which version?", "Looking up the details can take a few seconds.", options, &w.version)))
+}
+
+func (w *Wizard) release() string { return w.source.edition + "\n" + w.version }
+
+// useVersion looks up the chosen version in the background, so that ctrl+c
+// keeps working.
+func (w *Wizard) useVersion() (tea.Cmd, bool) {
+	if w.version == olderChoice {
+		w.older, w.version = true, w.versions()[newestShown]
+		return w.open(), true
+	}
+	if w.resolved == w.release() {
+		return nil, false
+	}
+	w.looking = true
+	edition, version := w.source.edition, w.version
+	return func() tea.Msg {
+		image, table, err := w.env.Resolve(edition, version)
+		return lookedUp{image, table, err}
+	}, true
+}
+
+// whileLooking drops all keys but ctrl+c: they would answer screens that are
+// not visible yet, and the functions in Env must not run at the same time.
+func (w *Wizard) whileLooking(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		w.size = msg
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return tea.Quit
+		}
+	case lookedUp:
+		w.looking = false
+		if msg.err != nil {
+			cmd := w.open()
+			w.failed = msg.err
+			return cmd
+		}
+		w.s.Image, w.table, w.resolved = msg.image, msg.table, w.release()
+		return w.next()
+	}
+	return nil
 }
 
 func (w *Wizard) deviceForm() *huh.Form {
@@ -284,6 +448,17 @@ func (w *Wizard) model() pi.Model {
 	return m
 }
 
+// checkModel fails if there is no image to offer for the model.
+func (w *Wizard) checkModel(m pi.Model) error {
+	if w.fixed {
+		return m.CheckImage(w.s.Image)
+	}
+	if len(w.offered(m)) == 0 {
+		return fmt.Errorf("found no image that the %s can run: get a 32-bit (armhf) one and use --image", m.Name)
+	}
+	return nil
+}
+
 func (w *Wizard) modelForm() *huh.Form {
 	var options []huh.Option[string]
 	for _, m := range pi.Models {
@@ -293,7 +468,7 @@ func (w *Wizard) modelForm() *huh.Form {
 		huh.NewGroup(huh.NewSelect[string]().Title("Which Raspberry Pi is this card for?").
 			Options(options...).Value(&w.s.Model).Validate(func(id string) error {
 			m, _ := pi.Find(id)
-			if err := m.CheckImage(w.s.Image); err != nil {
+			if err := w.checkModel(m); err != nil {
 				return err
 			}
 			if w.usbFor != id {
@@ -412,6 +587,13 @@ func Summary(env Env, d device.Disk, table layout.Table, s config.Settings) stri
 			[2]string{"Pi", model.Name},
 			[2]string{"USB SSH", usb},
 			[2]string{"Image", filepath.Base(s.Image)},
+		)
+		if env.Download != nil {
+			if text := env.Download(s.Image); text != "" {
+				rows = append(rows, [2]string{"Download", text})
+			}
+		}
+		rows = append(rows,
 			[2]string{"Partitions", describe(table, d.Size, *s.Layout)},
 			[2]string{"Network", network(s)},
 			[2]string{"Host", fmt.Sprintf("%s · user %s · %s", s.Hostname, s.User, s.Timezone)},

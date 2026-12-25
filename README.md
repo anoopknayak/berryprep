@@ -4,7 +4,7 @@ Writes Raspberry Pi OS to an SD card and prepares it for a headless first boot:
 partitions, Wi-Fi, a user and key-based SSH.
 
 ```text
-Card › Erase › Partitions › Pi › Wi-Fi › User and SSH › Summary
+Pi › Image › Version › Card › Erase › Partitions › Wi-Fi › User and SSH › Summary
 
 Partition layout
 Lexar RW310 · 29.7 GiB
@@ -16,6 +16,8 @@ Lexar RW310 · 29.7 GiB
 
 - **Safe by design:** only removable USB disks that are not in use are offered,
   and nothing is erased until you type the device's name.
+- **Any edition and version:** choose Lite, Desktop or Full in 64-bit or 32-bit,
+  and it is downloaded for you. Or use an image you already have.
 - **Verified:** the image is checked against its published checksum, and the
   card is read back after writing.
 - **Separate home:** choose the size of root and home, or use the whole card.
@@ -30,24 +32,26 @@ Lexar RW310 · 29.7 GiB
 - `sudo`, and these packages on Debian or Ubuntu:
   `sudo apt install dosfstools e2fsprogs fdisk openssl util-linux xz-utils`
 - A USB card reader. Built-in readers (`/dev/mmcblk0`) are not supported.
-- Raspberry Pi OS **Trixie from 24 November 2025 or later**. Older images do not
-  use cloud-init and would ignore the settings.
+- If you bring your own image: Raspberry Pi OS **Trixie from 24 November 2025 or
+  later**. Older images do not use cloud-init and would ignore the settings.
 
 ## Use
 
-Download [Raspberry Pi OS](https://www.raspberrypi.com/software/operating-systems/),
-then install and run:
-
 ```sh
 go install github.com/anoopknayak/berryprep/cmd/berryprep@latest
-berryprep --image 2026-12-24-raspios-trixie-arm64-lite.img.xz
+berryprep
 ```
 
-Without `--image` it looks in the current directory and in `~/Downloads`. Do not
-start it with `sudo`; it asks for that itself.
+Do not start it with `sudo`; it asks for that itself. Images in the current
+directory and in `~/Downloads` are offered next to the official ones.
 
 | Option | Effect |
 |---|---|
+| `--os lite-arm64` | Install this edition without asking which one |
+| `--os-version 2026-12-24` | With `--os`: this release instead of the latest |
+| `--list-os` | List the editions and versions that can be downloaded |
+| `--clear-cache` | Remove all downloaded images |
+| `--image file` | Use this image file |
 | `--dry-run` | Print the commands without running them |
 | `--config file` | Read the answers from a file, see [config.example.toml](config.example.toml) |
 | `--confirm sde` | With `--config`: erase this device without asking |
@@ -58,6 +62,19 @@ start it with `sudo`; it asks for that itself.
 
 Passwords are never read from the config file. They are asked for, or taken from
 `RPI_USER_PASSWORD`, `RPI_WIFI_PASSWORD` and `RPI_KEY_PASSPHRASE`.
+
+### Editions and versions
+
+The list comes straight from Raspberry Pi's download server, so new releases
+appear by themselves. Versions are release dates. Only editions that run on the
+chosen Pi are offered, and *Show older versions* goes back to 24 November 2025.
+
+The download starts after you confirm and before the card is erased. If it is
+interrupted, run `berryprep` again and it continues.
+
+Downloads are kept in `~/.cache/berryprep`, or in `$XDG_CACHE_HOME/berryprep` if
+that is set, so the next card needs no download. They take 0.5 to 4 GB each.
+`berryprep --clear-cache` removes them all.
 
 ## Flashing from Windows
 
@@ -137,7 +154,8 @@ Windows to WSL. You need a USB card reader; most built-in slots do not work.
 
 ### Flash the card
 
-In WSL, start `berryprep` as usual. Your Windows downloads are under `/mnt/c`:
+In WSL, start `berryprep` as usual. It can download the image for you. To use one
+you downloaded in Windows, look under `/mnt/c`:
 
 ```sh
 berryprep --image /mnt/c/Users/<you>/Downloads/2026-12-24-raspios-trixie-arm64-lite.img.xz

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/anoopknayak/berryprep/internal/app"
+	"github.com/anoopknayak/berryprep/internal/catalog"
 	"github.com/anoopknayak/berryprep/internal/config"
 	"github.com/anoopknayak/berryprep/internal/device"
 	"github.com/anoopknayak/berryprep/internal/image"
@@ -42,11 +43,11 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	if missing := system.Missing(pipeline.Tools...); len(missing) > 0 {
-		return fmt.Errorf("missing tools: %s\nOn Debian or Ubuntu: sudo apt install dosfstools e2fsprogs fdisk openssl util-linux xz-utils",
-			strings.Join(missing, ", "))
-	}
 	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	cache, err := os.UserCacheDir()
 	if err != nil {
 		return err
 	}
@@ -62,6 +63,10 @@ func run(ctx context.Context) error {
 		Home: home, Dir: dir, User: userName(), Timezone: timezone(),
 		Disks: func(ctx context.Context) ([]device.Disk, error) { return device.Discover(ctx, runner) },
 		Get:   image.Download,
+		Catalog: catalog.Catalog{
+			Base: "https://downloads.raspberrypi.com", Dir: filepath.Join(cache, "berryprep"), Runner: runner,
+		},
+		Missing: system.Missing(pipeline.Tools...),
 	}.Run(ctx, os.Args[1:])
 }
 

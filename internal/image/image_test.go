@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +56,38 @@ func TestPlainAndCompressedImagesReadTheSame(t *testing.T) {
 		if err != nil || table.DiskID != 0x22d631a0 {
 			t.Errorf("%s: Table = %+v, %v", path, table, err)
 		}
+	}
+}
+
+// The rest of the stream never arrives, as with a download that is only
+// looked at.
+func TestTableFromNeedsOnlyTheStart(t *testing.T) {
+	content, err := os.ReadFile("../layout/testdata/raspios-2026-12-24.mbr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// xz waits for a full input buffer, so the filler must not compress away.
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 1 << 20 {
+		content = append(content, byte(random.Uint32()))
+	}
+	cmd := exec.Command("xz", "--stdout", "-0")
+	cmd.Stdin = bytes.NewReader(content)
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest, w := io.Pipe()
+	defer w.Close()
+	table, err := TableFrom(t.Context(), system.Exec{}, io.MultiReader(bytes.NewReader(raw[:len(raw)/2]), rest))
+	if err != nil || table.DiskID != 0x22d631a0 {
+		t.Errorf("TableFrom = %+v, %v", table, err)
+	}
+}
+
+func TestTableFromReportsOtherData(t *testing.T) {
+	if table, err := TableFrom(t.Context(), system.Exec{}, strings.NewReader("<html>not found</html>")); err == nil {
+		t.Errorf("TableFrom = %+v without an error", table)
 	}
 }
 

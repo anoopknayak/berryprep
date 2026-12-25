@@ -233,6 +233,111 @@ func TestNothingIsErasedWhenAPrecheckFails(t *testing.T) {
 	}
 }
 
+// newFetchJob is a job whose image only exists once Fetch has run. The size is
+// an estimate that is too small.
+func newFetchJob(t *testing.T) Job {
+	t.Helper()
+	job := newJob(t)
+	content, err := os.ReadFile(job.Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(job.Image); err != nil {
+		t.Fatal(err)
+	}
+	job.ImageBytes = 4096
+	job.Fetch = func(_ context.Context, progress func(int64, int64)) error {
+		progress(int64(len(content)), int64(len(content)))
+		return os.WriteFile(job.Image, content, 0o600)
+	}
+	return job
+}
+
+func TestDownloadComesFirst(t *testing.T) {
+	fake, job := newFake(), newFetchJob(t)
+	var order []string
+	p := Pipeline{
+		Runner: fake,
+		Report: func(e Event) {
+			if e.Steps != 7 {
+				t.Errorf("%s: %d steps, want 7", e.Title, e.Steps)
+			}
+			if len(order) == 0 || order[len(order)-1] != e.Title {
+				order = append(order, e.Title)
+			}
+		},
+		Recheck: func(context.Context) error {
+			if fake.touchedDisk() {
+				t.Error("the card was touched before the last look at it")
+			}
+			order = append(order, "recheck")
+			return nil
+		},
+	}
+	if err := p.Provision(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Downloading image", "Checking image", "recheck", "Erasing card", "Writing image",
+		"Verifying card", "Creating partitions", "Configuring"}
+	if !slices.Equal(order, want) {
+		t.Errorf("order = %q, want %q", order, want)
+	}
+	if fake.index("count=524288") < 0 {
+		t.Errorf("verify did not read the size of the downloaded image:\n%s", strings.Join(fake.ran, "\n"))
+	}
+}
+
+func TestFailedDownloadLeavesTheCardAlone(t *testing.T) {
+	offline := errors.New("no network")
+	ctx, cancel := context.WithCancel(t.Context())
+	tests := map[string]struct {
+		ctx   context.Context
+		fetch func(context.Context, func(int64, int64)) error
+		want  error
+	}{
+		"failed": {t.Context(), func(context.Context, func(int64, int64)) error { return offline }, offline},
+		"cancelled": {ctx, func(ctx context.Context, _ func(int64, int64)) error {
+			cancel()
+			return ctx.Err()
+		}, context.Canceled},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			fake, job := newFake(), newFetchJob(t)
+			job.Fetch = tt.fetch
+			err := (Pipeline{Runner: fake}).Provision(tt.ctx, job)
+			if !errors.Is(err, tt.want) || errors.Is(err, ErrIncomplete) {
+				t.Errorf("err = %v, want only %v", err, tt.want)
+			}
+			if fake.touchedDisk() {
+				t.Errorf("privileged commands ran:\n%s", strings.Join(fake.ran, "\n"))
+			}
+		})
+	}
+}
+
+func TestDamagedDownload(t *testing.T) {
+	fake, job := newFake(), newFetchJob(t)
+	job.Image += ".xz"
+	job.Fetch = func(context.Context, func(int64, int64)) error {
+		return os.WriteFile(job.Image, []byte("cut off"), 0o600)
+	}
+	fake.fail = "xz " // it cannot read a damaged file either
+	err := (Pipeline{Runner: fake}).Provision(t.Context(), job)
+	if !errors.Is(err, ErrDamaged) || errors.Is(err, ErrIncomplete) {
+		t.Fatalf("err = %v, want only ErrDamaged", err)
+	}
+	got := sha256.Sum256([]byte("cut off"))
+	for _, sum := range []string{hex.EncodeToString(got[:]), job.SHA256} {
+		if !strings.Contains(err.Error(), sum) {
+			t.Errorf("%q does not show the checksum %s", err, sum)
+		}
+	}
+	if fake.touchedDisk() {
+		t.Errorf("privileged commands ran:\n%s", strings.Join(fake.ran, "\n"))
+	}
+}
+
 func TestVerificationCatchesABadCard(t *testing.T) {
 	fake, job := newFake(), newJob(t)
 	fake.corrupt = true
@@ -441,6 +546,38 @@ func TestDryRunListsCommandsInOrder(t *testing.T) {
 		if xz, dd := strings.Index(out.String(), "xz "), strings.Index(out.String(), "of=/dev/sde"); xz < 0 || xz > dd {
 			t.Fatalf("xz at %d, dd at %d in:\n%s", xz, dd, out.String())
 		}
+	}
+}
+
+func TestDryRunWithoutTheDownload(t *testing.T) {
+	var out bytes.Buffer
+	job := newFetchJob(t)
+	job.Image += ".xz"
+	job.Fetch = func(context.Context, func(int64, int64)) error {
+		fmt.Fprintln(&out, "download the image")
+		return nil
+	}
+	var titles []string
+	p := Pipeline{
+		Runner: DryRunner{Out: &out, Table: job.Table}, DryRun: true,
+		Report: func(e Event) { titles = append(titles, e.Title) },
+	}
+	if err := p.Provision(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if len(titles) == 0 || titles[0] != "Downloading image" {
+		t.Errorf("steps = %q, want the download first", titles)
+	}
+	last := -1
+	for _, want := range []string{"download the image", "wipefs", "xz --decompress", "of=/dev/sde", "count=4096"} {
+		i := strings.Index(out.String(), want)
+		if i <= last {
+			t.Errorf("%q is missing or out of order in:\n%s", want, out.String())
+		}
+		last = i
+	}
+	if strings.Contains(out.String(), "--list") {
+		t.Errorf("asked for the size of a file that does not exist:\n%s", out.String())
 	}
 }
 

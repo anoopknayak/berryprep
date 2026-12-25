@@ -3,11 +3,6 @@
 # Passwords never go in this file. You are asked for them, or set
 # RPI_USER_PASSWORD, RPI_WIFI_PASSWORD and RPI_KEY_PASSPHRASE.
 
-image = "2026-12-24-raspios-trixie-arm64-lite.img.xz"
-
-# Optional. Found automatically for official Raspberry Pi OS images.
-# sha256 = ""
-
 # A name from /dev/disk/by-id survives replugging, unlike /dev/sdX.
 device = "usb-Lexar_RW310_000000000000-0:0"
 
@@ -21,8 +16,20 @@ model = "zero2w"
 hostname = "mypi"
 timezone = "Etc/UTC"
 
-# Leave this section out for the default: 12 GiB root and the rest for home,
-# or the whole card for root on small cards.
+image = "2026-12-24-raspios-trixie-arm64-lite.img.xz"
+
+# Optional. Found automatically for official Raspberry Pi OS images.
+# sha256 = ""
+
+# This section replaces image: remove that line to download an official
+# Raspberry Pi OS image instead.
+# [os]
+# edition = "lite"   # lite, desktop or full
+# arch = "arm64"     # optional: arm64, or armhf for models that need it
+# version = "latest" # optional: or a release date such as "2026-12-24"
+
+# Leave this section out for the default: 12 GiB root (more for large images)
+# and the rest for home, or the whole card for root on small cards.
 [layout]
 separate_home = true
 root = "12GiB"

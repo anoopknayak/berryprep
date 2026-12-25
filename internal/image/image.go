@@ -41,9 +41,16 @@ func Open(ctx context.Context, r system.Runner, path string) (io.ReadCloser, err
 	f.Close() // only checked that it is readable
 	pr, pw := io.Pipe()
 	go func() {
-		pw.CloseWithError(r.Run(ctx, system.Cmd{Name: "xz", Args: []string{"--decompress", "--stdout", "--", path}, Stdout: pw}))
+		cmd := Decompress(path)
+		cmd.Stdout = pw
+		pw.CloseWithError(r.Run(ctx, cmd))
 	}()
 	return pr, nil
+}
+
+// Decompress is the command that writes the uncompressed image to its output.
+func Decompress(path string) system.Cmd {
+	return system.Cmd{Name: "xz", Args: []string{"--decompress", "--stdout", "--", path}}
 }
 
 // Size is the uncompressed size in bytes.
@@ -77,15 +84,32 @@ func Table(ctx context.Context, r system.Runner, path string) (layout.Table, err
 		return layout.Table{}, err
 	}
 	defer src.Close()
-	sector := make([]byte, layout.SectorSize)
-	if _, err := io.ReadFull(src, sector); err != nil {
-		return layout.Table{}, fmt.Errorf("%s: %w", path, err)
-	}
-	table, err := layout.ReadTable(sector)
+	table, err := readTable(src)
 	if err != nil {
 		return table, fmt.Errorf("%s: %w", path, err)
 	}
 	return table, nil
+}
+
+// TableFrom reads the table from the start of an .img.xz stream. It returns
+// before src is used up; the caller must then close src to stop the
+// decompressor.
+func TableFrom(ctx context.Context, r system.Runner, src io.Reader) (layout.Table, error) {
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() {
+		// With more threads xz can wait for more input before it writes what it has.
+		pw.CloseWithError(r.Run(ctx, system.Cmd{Name: "xz", Args: []string{"--decompress", "--stdout", "--threads=1"}, Stdin: src, Stdout: pw}))
+	}()
+	return readTable(pr)
+}
+
+func readTable(src io.Reader) (layout.Table, error) {
+	sector := make([]byte, layout.SectorSize)
+	if _, err := io.ReadFull(src, sector); err != nil {
+		return layout.Table{}, err
+	}
+	return layout.ReadTable(sector)
 }
 
 var (
@@ -112,7 +136,7 @@ type Getter func(ctx context.Context, url string) ([]byte, error)
 // Checksum looks for <image>.sha256 next to the image, then online.
 func Checksum(ctx context.Context, get Getter, path string) (string, error) {
 	if raw, err := os.ReadFile(path + ".sha256"); err == nil {
-		return parseChecksum(raw)
+		return ParseChecksum(raw)
 	}
 	url := publishedURL(filepath.Base(path))
 	if url == "" {
@@ -122,10 +146,11 @@ func Checksum(ctx context.Context, get Getter, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return parseChecksum(raw)
+	return ParseChecksum(raw)
 }
 
-func parseChecksum(raw []byte) (string, error) {
+// ParseChecksum reads the contents of a .sha256 file.
+func ParseChecksum(raw []byte) (string, error) {
 	if f := strings.Fields(string(raw)); len(f) > 0 {
 		if sum := strings.ToLower(f[0]); sha256Hex.MatchString(sum) {
 			return sum, nil

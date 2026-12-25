@@ -74,6 +74,37 @@ func TestUSBSettings(t *testing.T) {
 	}
 }
 
+func TestLoadOS(t *testing.T) {
+	for name, tc := range map[string]struct{ text, os, version string }{
+		"edition only":      {"[os]\nedition = 'lite'", "lite-arm64", "latest"},
+		"everything given":  {"[os]\nedition = 'full'\narch = 'armhf'\nversion = '2026-12-24'", "full-armhf", "2026-12-24"},
+		"64-bit model":      {"model = 'zero2w'\n[os]\nedition = 'desktop'", "desktop-arm64", "latest"},
+		"32-bit-only model": {"model = 'zerow'\n[os]\nedition = 'lite'", "lite-armhf", "latest"},
+		"no section":        {"image = 'x.img.xz'", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, err := load(t, tc.text)
+			if err != nil || s.OS != tc.os || s.OSVersion != tc.version {
+				t.Errorf("OS = %q, version = %q, err = %v, want %q and %q", s.OS, s.OSVersion, err, tc.os, tc.version)
+			}
+		})
+	}
+}
+
+func TestCheckOS(t *testing.T) {
+	for _, tc := range []struct {
+		os, version string
+		ok          bool
+	}{
+		{"", "", true}, {"lite-arm64", "latest", true}, {"full-armhf", "2026-12-24", true},
+		{"lite", "latest", false}, {"lite-arm64", "newest", false}, {"lite-arm64", "2024-11-19", false},
+	} {
+		if err := (Settings{OS: tc.os, OSVersion: tc.version}).CheckOS(); (err == nil) != tc.ok {
+			t.Errorf("%q version %q: err = %v, want accepted = %v", tc.os, tc.version, err, tc.ok)
+		}
+	}
+}
+
 func TestLoadKeepsDefaults(t *testing.T) {
 	s, err := load(t, `hostname = "mypi"`)
 	if err != nil {
@@ -93,6 +124,14 @@ func TestLoadRejects(t *testing.T) {
 		"bad size":              {"[layout]\nseparate_home = true\nroot = '12GB'", "12GB"},
 		"size without home":     {"[layout]\nseparate_home = false\nroot = '12GiB'", "separate_home"},
 		"broken TOML":           {"hostname = ", "config.toml"},
+		"image and os":          {"image = 'x.img.xz'\n[os]\nedition = 'lite'", "choose one"},
+		"checksum and os":       {"sha256 = 'abc'\n[os]\nedition = 'lite'", "sha256"},
+		"os without edition":    {"[os]\nversion = 'latest'", "os.edition"},
+		"empty os":              {"[os]", "os.edition"},
+		"unknown edition":       {"[os]\nedition = 'server'", "lite-arm64, desktop-arm64"},
+		"unknown arch":          {"[os]\nedition = 'lite'\narch = 'x86'", "lite-arm64, desktop-arm64"},
+		"unknown version":       {"[os]\nedition = 'lite'\nversion = 'trixie'", "trixie"},
+		"version too old":       {"[os]\nedition = 'lite'\nversion = '2024-11-19'", "too old"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := load(t, tc.text)
@@ -142,6 +181,9 @@ func TestValidate(t *testing.T) {
 		"USB without model":  {func(s *Settings) { s.USBSSH = true }, "model"},
 		"USB on a Pi 3":      {func(s *Settings) { s.Model, s.USBSSH = "3b", true }, "USB"},
 		"64-bit on a Zero W": {func(s *Settings) { s.Model, s.Image = "zerow", "raspios-arm64-lite.img.xz" }, "armhf"},
+		"64-bit OS on a Zero W": {func(s *Settings) {
+			s.Model, s.Image, s.OS, s.OSVersion = "zerow", "", "lite-arm64", "latest"
+		}, "cannot run this 64-bit image"},
 		"short passphrase":   {func(s *Settings) { s.KeyPassphrase = "abc" }, "passphrase"},
 		"country not a code": {func(s *Settings) { s.Wifi.Country = "India" }, "country"},
 	} {
@@ -152,6 +194,11 @@ func TestValidate(t *testing.T) {
 				t.Errorf("err = %v, want it to mention %q", err, tc.want)
 			}
 		})
+	}
+	download := valid()
+	download.Image, download.OS, download.OSVersion = "", "lite-arm64", "latest"
+	if err := download.Validate(); err != nil {
+		t.Errorf("edition instead of an image rejected: %v", err)
 	}
 	open := valid()
 	open.Wifi.Password, open.WifiOpen = "", true

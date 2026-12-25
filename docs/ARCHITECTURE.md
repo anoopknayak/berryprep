@@ -14,7 +14,7 @@ Start from `cmd/berryprep/main.go`. There is not much in it. It checks that tool
 
 `carryOut` turns that decision into a `pipeline.Job`, gets sudo, creates the SSH key and starts the pipeline. Writing a card can take longer than sudo remembers you for, so a small goroutine keeps refreshing it every minute.
 
-Then `internal/pipeline` does the real work. It checks the image checksum, erases the card, writes the image, reads the whole thing back to verify, creates the partitions, and finally mounts them to put our config files inside. If the card is already blank, the erase step is skipped.
+Then `internal/pipeline` does the real work. It downloads the image if needed, checks its checksum, erases the card, writes the image, reads the whole thing back to verify, creates the partitions, and finally mounts them to put our config files inside. If the card is already blank, the erase step is skipped.
 
 The order here is on purpose. Hashing the password, generating the cloud-init files and checking the image all happen before we touch the card. If something is wrong with your image, better to know while the old data on the card is still there. After the erase has started, any failure comes back with `ErrIncomplete`, which is just telling you honestly that the card is half done and you have to flash it again.
 
@@ -25,6 +25,16 @@ This is the part I would ask you to be most careful with. Everything else, if it
 `device.Refusal` decides if a disk can be used at all. It has to be USB, removable, not read-only, not mounted anywhere, and there should actually be a card inside. If any one of these fails, we refuse. Because of this, built-in card readers (`/dev/mmcblk0`) don't work, since they are not USB. Yes, it is a bit annoying for people with those laptops, but I will take that over wiping somebody's main drive.
 
 Then there is the gap between you confirming and us writing. The checksum takes a while, and in that time you could pull out the card and put in another one, and `/dev/sde` is suddenly some other disk. So just before the first write, `device.Same` checks the ID, serial number, size and partition table ID once more. If anything is different, we stop there itself.
+
+## Where the images come from
+
+You can give your own image file, or just pick an edition and version and we download it. `internal/catalog` does this part.
+
+There is no list of versions in the code, and please don't add one. We read the folder listing on Raspberry Pi's download server each time, so when they release something new it shows up on its own. Only the six edition names are in the code, plus the oldest date we support, because before that date the images don't use cloud-init and all your settings would be ignored. Yes, reading a HTML page is not the most elegant thing. If they ever change that page, `catalog` is where it will break.
+
+One small trick is there. To show you the partition screen we need to know how big root is inside the image, but nobody wants to wait for a 3 GB download just to see that screen. The partition table is right at the start of the image, so we open the download, read the first few bytes and close it. The full download happens only after you confirm, and before we erase anything, so if your internet goes off in between, the card is still fine.
+
+Downloads go to `~/.cache/berryprep` and stay there. A half finished one has `.part` at the end and continues from where it stopped. If the checksum doesn't match we delete it, otherwise you would keep getting the same broken file every time.
 
 ## All commands go through one place
 

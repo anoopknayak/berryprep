@@ -31,6 +31,9 @@ var Tools = []string{"sudo", "lsblk", "dd", "xz", "wipefs", "sfdisk", "udevadm",
 // ErrIncomplete marks failures after the first write to the card.
 var ErrIncomplete = errors.New("the card is incomplete and must be flashed again")
 
+// ErrDamaged marks an image that does not match its checksum.
+var ErrDamaged = errors.New("the image is damaged or not what was published")
+
 // Job is everything needed to write one card.
 type Job struct {
 	Disk       string
@@ -41,8 +44,10 @@ type Job struct {
 
 	Image      string
 	SHA256     string // empty: not checked
-	ImageBytes int64  // uncompressed
+	ImageBytes int64  // uncompressed; with Fetch only an estimate
 	Table      layout.Table
+	// Fetch puts the image at Image. Nil: it is already there.
+	Fetch func(ctx context.Context, progress func(done, total int64)) error
 
 	Plan         layout.Plan
 	DiskID       uint32
@@ -94,9 +99,23 @@ func (p Pipeline) Provision(ctx context.Context, j Job) error {
 	}
 
 	var written string
-	before := []step{{"Checking image", func(ctx context.Context, progress func(int64, int64)) error {
-		return checkImage(ctx, j, progress)
-	}}}
+	var before []step
+	if j.Fetch != nil {
+		before = append(before, step{"Downloading image", j.Fetch})
+	}
+	before = append(before, step{"Checking image", func(ctx context.Context, progress func(int64, int64)) error {
+		if j.Fetch != nil && p.DryRun {
+			return nil // nothing was downloaded
+		}
+		if err := checkImage(ctx, j, progress); err != nil || j.Fetch == nil {
+			return err
+		}
+		// Only now, because xz fails on a damaged file with a less helpful error.
+		// The steps below read j when they run, so they see the real size.
+		size, err := image.Size(ctx, p.Runner, j.Image)
+		j.ImageBytes = size
+		return err
+	}})
 	after := append(p.eraseSteps(j),
 		step{"Writing image", func(ctx context.Context, progress func(int64, int64)) (err error) {
 			written, err = p.write(ctx, j, progress)
@@ -186,7 +205,7 @@ func checkImage(ctx context.Context, j Job, progress func(int64, int64)) error {
 		return err
 	}
 	if got := digest(sum); got != j.SHA256 {
-		return fmt.Errorf("the image is damaged or not what was published: checksum is %s, expected %s", got, j.SHA256)
+		return fmt.Errorf("%w: checksum is %s, expected %s", ErrDamaged, got, j.SHA256)
 	}
 	return nil
 }
@@ -233,9 +252,17 @@ func (p Pipeline) writeDisk(ctx context.Context, disk string, src io.Reader, siz
 	return err
 }
 
+func (p Pipeline) openImage(ctx context.Context, j Job) (io.ReadCloser, error) {
+	if j.Fetch != nil && p.DryRun {
+		// There is no file to open, but the command still belongs in the list.
+		return io.NopCloser(strings.NewReader("")), p.Runner.Run(ctx, image.Decompress(j.Image))
+	}
+	return image.Open(ctx, p.Runner, j.Image)
+}
+
 // write returns the checksum of what was sent to the card.
 func (p Pipeline) write(ctx context.Context, j Job, progress func(int64, int64)) (string, error) {
-	src, err := image.Open(ctx, p.Runner, j.Image)
+	src, err := p.openImage(ctx, j)
 	if err != nil {
 		return "", err
 	}

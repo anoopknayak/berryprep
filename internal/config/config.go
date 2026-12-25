@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/catalog"
 	"github.com/anoopknayak/berryprep/internal/layout"
 	"github.com/anoopknayak/berryprep/internal/pi"
 )
@@ -30,6 +32,8 @@ const (
 
 type Settings struct {
 	Image, SHA256 string
+	OS            string // edition ID, see package catalog; empty: use Image
+	OSVersion     string // catalog.Latest or a release date
 	Device        string
 	Erase         Erase
 	Model         string // see package pi; empty: not checked
@@ -52,6 +56,7 @@ type Settings struct {
 type file struct {
 	Image    string
 	SHA256   string
+	OS       *struct{ Edition, Arch, Version string }
 	Device   string
 	Erase    Erase
 	Model    string
@@ -98,6 +103,21 @@ func Load(path string, s Settings) (Settings, error) {
 	override(&s.SHA256, f.SHA256)
 	override(&s.Device, f.Device)
 	override(&s.Model, f.Model)
+	if f.OS != nil {
+		switch {
+		case f.Image != "":
+			return s, fmt.Errorf("%s: image and [os] are both set: choose one", path)
+		case f.SHA256 != "":
+			return s, fmt.Errorf("%s: remove sha256: downloads for [os] are always checked against the published checksum", path)
+		case f.OS.Edition == "":
+			return s, fmt.Errorf("%s: os.edition is missing: use lite, desktop or full", path)
+		}
+		s.OS = f.OS.Edition + "-" + cmp.Or(f.OS.Arch, defaultArch(s.Model))
+		s.OSVersion = cmp.Or(f.OS.Version, catalog.Latest)
+		if err := s.CheckOS(); err != nil {
+			return s, fmt.Errorf("%s: %w", path, err)
+		}
+	}
 	s.USBSSH = f.USB.SSH
 	override(&s.Hostname, f.Hostname)
 	override(&s.Timezone, f.Timezone)
@@ -135,6 +155,15 @@ func Load(path string, s Settings) (Settings, error) {
 	return s, nil
 }
 
+// defaultArch is 64-bit unless the model cannot run it. Validate reports an
+// unknown model.
+func defaultArch(model string) string {
+	if m, _ := pi.Find(model); m.CheckImage("-arm64") != nil {
+		return "armhf"
+	}
+	return "arm64"
+}
+
 func override(dst *string, v string) {
 	if v != "" {
 		*dst = v
@@ -163,7 +192,7 @@ func (s Settings) KeyFile(home string) string {
 
 func (s Settings) Validate() error {
 	var errs []error
-	if s.Image == "" {
+	if s.Image == "" && s.OS == "" {
 		errs = append(errs, errors.New("no image given"))
 	}
 	errs = append(errs, s.checkModel(), CheckHostname(s.Hostname), CheckTimezone(s.Timezone), CheckUser(s.User),
@@ -181,6 +210,17 @@ func (s Settings) Validate() error {
 	return errors.Join(errs...)
 }
 
+// CheckOS checks the edition and version, but not whether that release exists.
+func (s Settings) CheckOS() error {
+	if s.OS == "" {
+		return nil
+	}
+	if _, ok := catalog.Find(s.OS); !ok {
+		return fmt.Errorf("unknown edition %q: use one of %s", s.OS, catalog.IDs())
+	}
+	return catalog.CheckVersion(s.OSVersion)
+}
+
 func (s Settings) checkModel() error {
 	m, ok := pi.Find(s.Model)
 	switch {
@@ -191,7 +231,7 @@ func (s Settings) checkModel() error {
 	case s.USBSSH && m.USBPort == "":
 		return fmt.Errorf("the %s has no port for SSH over USB", m.Name)
 	}
-	return m.CheckImage(s.Image)
+	return m.CheckImage(cmp.Or(s.OS, s.Image))
 }
 
 var (

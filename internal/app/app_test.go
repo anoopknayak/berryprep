@@ -8,12 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/anoopknayak/berryprep/internal/catalog"
 	"github.com/anoopknayak/berryprep/internal/device"
 	"github.com/anoopknayak/berryprep/internal/system"
 )
@@ -25,7 +30,10 @@ type recorder struct {
 	fail string
 }
 
-func (r *recorder) Run(_ context.Context, c system.Cmd) error {
+func (r *recorder) Run(ctx context.Context, c system.Cmd) error {
+	if c.Name == "xz" { // harmless, and its answers matter
+		return system.Exec{}.Run(ctx, c)
+	}
 	line := c.String()
 	r.ran = append(r.ran, line)
 	if r.fail != "" && strings.Contains(line, r.fail) {
@@ -104,8 +112,209 @@ func newWorld(t *testing.T) *world {
 		Home:   w.home, Dir: dir, User: "me", Timezone: "UTC",
 		Disks: func(context.Context) ([]device.Disk, error) { return w.disks, nil },
 		Get:   func(context.Context, string) ([]byte, error) { return nil, errors.New("offline") },
+		Catalog: catalog.Catalog{
+			Base: "http://127.0.0.1:1", Dir: filepath.Join(dir, "cache"), Runner: system.Exec{}, // nothing listens there
+		},
 	}
 	return w
+}
+
+const (
+	newest = "2026-12-24-raspios-trixie-arm64-lite.img.xz"
+	older  = "2026-12-18-raspios-trixie-arm64-lite.img.xz"
+)
+
+// online serves two versions of Lite like the real download server, and makes
+// the config use the newest. It returns the uncompressed image.
+func (w *world) online(t *testing.T, damaged bool) []byte {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(w.Dir, "custom.img"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, err := exec.Command("xz", "--stdout", filepath.Join(w.Dir, "custom.img")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(packed)
+	if damaged {
+		sum[0] ^= 1
+	}
+	mux := http.NewServeMux()
+	const series = "/raspios_lite_arm64/images/"
+	index := ""
+	for _, name := range []string{older, newest} {
+		dir := "raspios_lite_arm64-" + name[:10] + "/"
+		index += fmt.Sprintf("<a href=%q>%s</a>\n", dir, dir)
+		mux.HandleFunc(series+dir+"{$}", func(out http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(out, "<a href=%q>x</a> <a href=%q>x</a>", name, name+".sha256")
+		})
+		mux.HandleFunc(series+dir+name+".sha256", func(out http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(out, "%x  %s\n", sum, name)
+		})
+		mux.HandleFunc(series+dir+name, func(out http.ResponseWriter, r *http.Request) {
+			http.ServeContent(out, r, name, time.Time{}, bytes.NewReader(packed))
+		})
+	}
+	mux.HandleFunc(series+"{$}", func(out http.ResponseWriter, _ *http.Request) { io.WriteString(out, index) })
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	w.Catalog.Base = server.URL
+
+	raw, _ := os.ReadFile(w.config)
+	_, rest, _ := strings.Cut(string(raw), "device =")
+	if err := os.WriteFile(w.config, []byte("device ="+rest+"[os]\nedition = \"lite\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
+
+func TestOfficialImageIsDownloadedAndKept(t *testing.T) {
+	w := newWorld(t)
+	content := w.online(t, false)
+	args := []string{"--config", w.config, "--confirm", "sde"}
+	if err := w.Run(t.Context(), args); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(w.runner.card, content) {
+		t.Error("the card does not hold the downloaded image")
+	}
+	if !exists(filepath.Join(w.Catalog.Dir, newest)) {
+		t.Error("the download was not kept")
+	}
+	for _, want := range []string{newest, w.Catalog.Dir, "--clear-cache"} {
+		if !strings.Contains(w.out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, w.out)
+		}
+	}
+
+	// A dated version that was downloaded before needs no connection.
+	w.Catalog.Base = "http://127.0.0.1:1"
+	w.runner.card = nil
+	if err := w.Run(t.Context(), append(args, "--os-version", "2026-12-24")); err != nil {
+		t.Fatalf("offline with a kept download: %v", err)
+	}
+	if !bytes.Equal(w.runner.card, content) {
+		t.Error("the kept image was not written")
+	}
+}
+
+func TestDamagedDownloadLeavesTheCardAlone(t *testing.T) {
+	w := newWorld(t)
+	w.online(t, true)
+	err := w.Run(t.Context(), []string{"--config", w.config, "--confirm", "sde"})
+	if err == nil || !strings.Contains(err.Error(), "run this again") {
+		t.Errorf("err = %v", err)
+	}
+	if w.wrote() {
+		t.Errorf("privileged commands ran: %q", w.runner.ran)
+	}
+	if exists(filepath.Join(w.Catalog.Dir, newest)) {
+		t.Error("the damaged download would be used again")
+	}
+}
+
+func TestUnreadableKeptDownloadIsReplaced(t *testing.T) {
+	for name, breakIt := range map[string]func(path string) error{
+		"cut off":        func(path string) error { return os.Truncate(path, 100) },
+		"not an archive": func(path string) error { return os.WriteFile(path, []byte("junk"), 0o600) },
+		"no checksum":    func(path string) error { return os.Truncate(path+".sha256", 0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			content := w.online(t, false)
+			args := []string{"--config", w.config, "--confirm", "sde"}
+			if err := w.Run(t.Context(), args); err != nil {
+				t.Fatal(err)
+			}
+			if err := breakIt(filepath.Join(w.Catalog.Dir, newest)); err != nil {
+				t.Fatal(err)
+			}
+			w.runner.card = nil
+			if err := w.Run(t.Context(), args); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(w.runner.card, content) {
+				t.Error("the card does not hold a fresh download")
+			}
+		})
+	}
+}
+
+func TestKeptDownloadsOfMissingListingsAreOffered(t *testing.T) {
+	w := newWorld(t)
+	full := filepath.Join(w.Catalog.Dir, "2026-12-24-raspios-trixie-arm64-full.img.xz")
+	if err := errors.Join(os.MkdirAll(w.Catalog.Dir, 0o755), os.WriteFile(full, nil, 0o600),
+		os.WriteFile(filepath.Join(w.Catalog.Dir, newest), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	lite, _ := catalog.Find("lite-arm64")
+	got := w.unlisted([]catalog.Listing{{Edition: lite, Versions: []string{"2026-12-24"}}})
+	if !slices.Equal(got, []string{full}) {
+		t.Errorf("offered %q, want only %q", got, full)
+	}
+}
+
+func TestDryRunDoesNotDownload(t *testing.T) {
+	w := newWorld(t)
+	w.online(t, false)
+	if err := w.Run(t.Context(), []string{"--config", w.config, "--dry-run"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(w.Catalog.Dir) || len(w.runner.ran) != 0 {
+		t.Errorf("cache exists: %v, ran %q", exists(w.Catalog.Dir), w.runner.ran)
+	}
+	for _, want := range []string{"# download " + w.Catalog.Base, "xz ", "sfdisk"} {
+		if !strings.Contains(w.out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, w.out)
+		}
+	}
+}
+
+func TestListAndClearNeedNoTools(t *testing.T) {
+	w := newWorld(t)
+	w.online(t, false)
+	w.Missing = []string{"mkfs.vfat"}
+	_ = w.Run(t.Context(), []string{"--list-os"}) // the other editions are not served
+	if got := w.out.String(); !strings.Contains(got, "lite-arm64") || !strings.Contains(got, "2026-12-24  2026-12-18") {
+		t.Errorf("list:\n%s", got)
+	}
+
+	kept, own := filepath.Join(w.Catalog.Dir, newest), filepath.Join(w.Catalog.Dir, "notes.txt")
+	if err := errors.Join(os.MkdirAll(w.Catalog.Dir, 0o755), os.WriteFile(kept, []byte("x"), 0o600),
+		os.WriteFile(own, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Run(t.Context(), []string{"--clear-cache"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(kept) || !exists(own) {
+		t.Errorf("image left: %v, other file left: %v", exists(kept), exists(own))
+	}
+	if err := w.Run(t.Context(), []string{"--config", w.config}); err == nil || !strings.Contains(err.Error(), "mkfs.vfat") {
+		t.Errorf("missing tool: err = %v", err)
+	}
+}
+
+func TestConflictingImageOptions(t *testing.T) {
+	for want, args := range map[string][]string{
+		"choose one":      {"--image", "a.img", "--os", "lite-arm64"},
+		"needs --os":      {"--os-version", "2026-12-24"},
+		"--dry-run":       {"--clear-cache", "--dry-run"},
+		"--image":         {"--os", "lite-arm64", "--sha256", "00"},
+		"lite-arm64":      {"--os", "tiny"},
+		"too old":         {"--os", "lite-arm64", "--os-version", "2024-01-01"},
+		"cannot look up ": {"--os", "lite-arm64"},
+	} {
+		w := newWorld(t)
+		err := w.Run(t.Context(), append([]string{"--config", w.config, "--confirm", "sde"}, args...))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want it to mention %q", args, err, want)
+		}
+		if w.wrote() {
+			t.Errorf("%q: privileged commands ran", args)
+		}
+	}
 }
 
 func (w *world) edit(t *testing.T, old, new string) {
