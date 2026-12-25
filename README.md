@@ -1,4 +1,4 @@
-# rpi-provision
+# berryprep
 
 Writes Raspberry Pi OS to an SD card and prepares it for a headless first boot:
 partitions, Wi-Fi, a user and key-based SSH.
@@ -38,8 +38,8 @@ Download [Raspberry Pi OS](https://www.raspberrypi.com/software/operating-system
 then install and run:
 
 ```sh
-go install github.com/anoopknayak/rpi-provision/cmd/rpi-provision@latest
-rpi-provision --image 2026-12-24-raspios-trixie-arm64-lite.img.xz
+go install github.com/anoopknayak/berryprep/cmd/berryprep@latest
+berryprep --image 2026-12-24-raspios-trixie-arm64-lite.img.xz
 ```
 
 Without `--image` it looks in the current directory and in `~/Downloads`. Do not

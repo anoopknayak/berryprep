@@ -49,7 +49,7 @@ func USBFiles(diskID uint32) []File {
 		{"/etc/modules-load.d/usb-gadget.conf", "644", "g_ether\n"},
 		// The driver would otherwise pick new addresses on every boot, and the
 		// PC would treat each one as a new network.
-		{"/etc/modprobe.d/rpi-provision-usb.conf", "644",
+		{"/etc/modprobe.d/berryprep-usb.conf", "644",
 			fmt.Sprintf("options g_ether host_addr=%s dev_addr=%s\n", mac(0x02), mac(0x12))},
 		// A udev rule in the image tells NetworkManager to ignore such devices.
 		{"/etc/NetworkManager/conf.d/90-usb-gadget.conf", "644",

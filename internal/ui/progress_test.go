@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anoopknayak/rpi-provision/internal/pipeline"
+	"github.com/anoopknayak/berryprep/internal/pipeline"
 )
 
 const mib = int64(1) << 20

@@ -10,7 +10,7 @@ New to the code? Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first.
 
 Include:
 
-- the output of `rpi-provision --version` and `uname -r`, and whether you use WSL
+- the output of `berryprep --version` and `uname -r`, and whether you use WSL
 - the Pi model and the image file name
 - the full error message
 - the output of the same command with `--dry-run`, if it gets that far
@@ -25,10 +25,10 @@ You need Linux or WSL 2, the Go version in [go.mod](go.mod), and the packages
 listed in the [README](README.md#requirements).
 
 ```sh
-git clone https://github.com/anoopknayak/rpi-provision
-cd rpi-provision
-go build ./cmd/rpi-provision
-./rpi-provision --dry-run
+git clone https://github.com/anoopknayak/berryprep
+cd berryprep
+go build ./cmd/berryprep
+./berryprep --dry-run
 ```
 
 `--dry-run` never writes to the card, so it is a good way to try a change.

@@ -1,4 +1,4 @@
-// Command rpi-provision writes Raspberry Pi OS to an SD card and sets up
+// Command berryprep writes Raspberry Pi OS to an SD card and sets up
 // partitions, Wi-Fi and key-based SSH for the first boot.
 package main
 
@@ -15,19 +15,19 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/anoopknayak/rpi-provision/internal/app"
-	"github.com/anoopknayak/rpi-provision/internal/config"
-	"github.com/anoopknayak/rpi-provision/internal/device"
-	"github.com/anoopknayak/rpi-provision/internal/image"
-	"github.com/anoopknayak/rpi-provision/internal/pipeline"
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/app"
+	"github.com/anoopknayak/berryprep/internal/config"
+	"github.com/anoopknayak/berryprep/internal/device"
+	"github.com/anoopknayak/berryprep/internal/image"
+	"github.com/anoopknayak/berryprep/internal/pipeline"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 var version = "dev" // set by the release build
 
 func main() {
 	if len(os.Args) == 2 && strings.TrimLeft(os.Args[1], "-") == "version" {
-		fmt.Println("rpi-provision", version)
+		fmt.Println("berryprep", version)
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -36,7 +36,7 @@ func main() {
 	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return
 	}
-	fmt.Fprintln(os.Stderr, "rpi-provision:", err)
+	fmt.Fprintln(os.Stderr, "berryprep:", err)
 	stop()
 	os.Exit(1)
 }

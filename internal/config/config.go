@@ -14,9 +14,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
-	"github.com/anoopknayak/rpi-provision/internal/layout"
-	"github.com/anoopknayak/rpi-provision/internal/pi"
+	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/pi"
 )
 
 // Erase is what to do with a card that already holds data.

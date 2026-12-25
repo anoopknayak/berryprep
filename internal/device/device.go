@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 const byIDDir = "/dev/disk/by-id"

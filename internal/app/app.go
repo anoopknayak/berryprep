@@ -17,16 +17,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
-	"github.com/anoopknayak/rpi-provision/internal/config"
-	"github.com/anoopknayak/rpi-provision/internal/device"
-	"github.com/anoopknayak/rpi-provision/internal/image"
-	"github.com/anoopknayak/rpi-provision/internal/layout"
-	"github.com/anoopknayak/rpi-provision/internal/pi"
-	"github.com/anoopknayak/rpi-provision/internal/pipeline"
-	"github.com/anoopknayak/rpi-provision/internal/sshkey"
-	"github.com/anoopknayak/rpi-provision/internal/system"
-	"github.com/anoopknayak/rpi-provision/internal/ui"
+	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/config"
+	"github.com/anoopknayak/berryprep/internal/device"
+	"github.com/anoopknayak/berryprep/internal/image"
+	"github.com/anoopknayak/berryprep/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/pi"
+	"github.com/anoopknayak/berryprep/internal/pipeline"
+	"github.com/anoopknayak/berryprep/internal/sshkey"
+	"github.com/anoopknayak/berryprep/internal/system"
+	"github.com/anoopknayak/berryprep/internal/ui"
 )
 
 // App is the program with everything it needs from its surroundings.
@@ -55,7 +55,7 @@ var ErrCancelled = errors.New("cancelled, nothing was changed")
 
 func (a App) Run(ctx context.Context, args []string) error {
 	var o options
-	flags := flag.NewFlagSet("rpi-provision", flag.ContinueOnError)
+	flags := flag.NewFlagSet("berryprep", flag.ContinueOnError)
 	flags.SetOutput(a.Out)
 	flags.StringVar(&o.config, "config", "", "read the answers from a TOML `file` instead of asking")
 	flags.StringVar(&o.image, "image", "", "Raspberry Pi OS image `file` (.img.xz or .img)")

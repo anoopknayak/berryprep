@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
-	"github.com/anoopknayak/rpi-provision/internal/config"
-	"github.com/anoopknayak/rpi-provision/internal/layout"
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/config"
+	"github.com/anoopknayak/berryprep/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 const (

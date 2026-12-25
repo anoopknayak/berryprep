@@ -12,7 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/anoopknayak/rpi-provision/internal/pipeline"
+	"github.com/anoopknayak/berryprep/internal/pipeline"
 )
 
 // Finished tells the progress screen that all work, including cleanup, ended.

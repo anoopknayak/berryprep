@@ -1,4 +1,4 @@
-module github.com/anoopknayak/rpi-provision
+module github.com/anoopknayak/berryprep
 
 go 1.26.0
 

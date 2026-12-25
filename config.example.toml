@@ -1,4 +1,4 @@
-# Copy to config.toml and run: rpi-provision --config config.toml
+# Copy to config.toml and run: berryprep --config config.toml
 #
 # Passwords never go in this file. You are asked for them, or set
 # RPI_USER_PASSWORD, RPI_WIFI_PASSWORD and RPI_KEY_PASSPHRASE.

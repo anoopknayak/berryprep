@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
-	"github.com/anoopknayak/rpi-provision/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/layout"
 )
 
 func load(t *testing.T, text string) (Settings, error) {

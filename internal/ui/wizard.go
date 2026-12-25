@@ -12,11 +12,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
-	"github.com/anoopknayak/rpi-provision/internal/config"
-	"github.com/anoopknayak/rpi-provision/internal/device"
-	"github.com/anoopknayak/rpi-provision/internal/layout"
-	"github.com/anoopknayak/rpi-provision/internal/pi"
+	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/config"
+	"github.com/anoopknayak/berryprep/internal/device"
+	"github.com/anoopknayak/berryprep/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/pi"
 )
 
 // Env is what the wizard can offer and look up.

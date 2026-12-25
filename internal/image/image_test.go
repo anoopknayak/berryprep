@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 const sum = "32c714792587ada27dc9fb56fce9fe6f5232705d2321635ee6866078427e8e34"

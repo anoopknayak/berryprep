@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anoopknayak/rpi-provision/internal/layout"
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 func compressed(path string) (bool, error) {

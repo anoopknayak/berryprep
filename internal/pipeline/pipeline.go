@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anoopknayak/rpi-provision/internal/bootcfg"
-	"github.com/anoopknayak/rpi-provision/internal/config"
-	"github.com/anoopknayak/rpi-provision/internal/device"
-	"github.com/anoopknayak/rpi-provision/internal/image"
-	"github.com/anoopknayak/rpi-provision/internal/layout"
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/bootcfg"
+	"github.com/anoopknayak/berryprep/internal/config"
+	"github.com/anoopknayak/berryprep/internal/device"
+	"github.com/anoopknayak/berryprep/internal/image"
+	"github.com/anoopknayak/berryprep/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 // Tools are the commands the pipeline needs.
@@ -417,7 +417,7 @@ type mounter struct {
 
 func (m *mounter) mount(ctx context.Context, partition int, name string) (string, error) {
 	if m.dir == "" {
-		dir, err := os.MkdirTemp("", "rpi-provision-")
+		dir, err := os.MkdirTemp("", "berryprep-")
 		if err != nil {
 			return "", err
 		}

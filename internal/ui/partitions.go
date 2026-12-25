@@ -6,7 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/anoopknayak/rpi-provision/internal/layout"
+	"github.com/anoopknayak/berryprep/internal/layout"
 )
 
 const oneGiB = int64(1) << 30

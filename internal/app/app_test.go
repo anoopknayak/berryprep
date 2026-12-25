@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anoopknayak/rpi-provision/internal/device"
-	"github.com/anoopknayak/rpi-provision/internal/system"
+	"github.com/anoopknayak/berryprep/internal/device"
+	"github.com/anoopknayak/berryprep/internal/system"
 )
 
 // recorder accepts every command and lets reads return the last write.

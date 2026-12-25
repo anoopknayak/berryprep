@@ -6,7 +6,7 @@ Basically the tool does two jobs. First it collects all the answers: which card,
 
 ## Following one run
 
-Start from `cmd/rpi-provision/main.go`. There is not much in it. It checks that tools like `dd` and `sfdisk` are installed, collects a few things from the system like your home folder and timezone, and hands everything over to `internal/app`.
+Start from `cmd/berryprep/main.go`. There is not much in it. It checks that tools like `dd` and `sfdisk` are installed, collects a few things from the system like your home folder and timezone, and hands everything over to `internal/app`.
 
 `app.Run` is where you should actually start reading. It calls `decide` and then `carryOut`, that's all.
 
